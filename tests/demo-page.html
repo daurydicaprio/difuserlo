@@ -601,6 +601,14 @@
               <span class="kv-key">GitHub Personal Access Token</span>
               <span class="kv-val mono" data-testid="github-token">ghp_DemoToken1234567890abcdefghij</span>
             </div>
+            <div class="kv-row">
+              <span class="kv-key">SSH Authentication Key Fingerprint (GitHub)</span>
+              <span class="kv-val mono" id="ssh-fingerprint">SHA256:DemoKeyHash1234567890+/AbCdEfGhIjKlMnOpQrSt</span>
+            </div>
+            <div class="kv-row">
+              <span class="kv-key">SSH Public Key (ed25519)</span>
+              <span class="kv-val mono" id="ssh-pubkey">ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoSyntheticPublicKeyOnlyForTesting00</span>
+            </div>
           </div>
 
           <div class="form-grid">
@@ -629,7 +637,7 @@
             <div class="kv-row">
               <span class="kv-key">Primary Email (&lt;select&gt; — GitHub bug regression)</span>
               <select id="primary-email-select" aria-label="Primary email address">
-                <option value="cdc@daurydicaprio.com" selected>cdc@daurydicaprio.com</option>
+                <option value="primary@acme-demo.io" selected>primary@acme-demo.io</option>
                 <option value="all">Allow all verified emails</option>
               </select>
             </div>
@@ -637,7 +645,7 @@
               <span class="kv-key">Backup Email (&lt;select&gt; — Non-sensitive selected)</span>
               <select id="backup-email-select" aria-label="Backup email address">
                 <option value="all" selected>Allow all verified emails</option>
-                <option value="backup@daurydicaprio.com">backup@daurydicaprio.com</option>
+                <option value="backup@acme-demo.io">backup@acme-demo.io</option>
               </select>
             </div>
             <div class="kv-row">
@@ -646,7 +654,7 @@
             </div>
             <div class="kv-row">
               <span class="kv-key">Split-Span Email &amp; Tooltip</span>
-              <span id="split-email-tooltip" class="kv-val mono" title="cdc@daurydicaprio.com"><span>cdc</span><span>@</span><span>daurydicaprio.com</span></span>
+              <span id="split-email-tooltip" class="kv-val mono" title="primary@acme-demo.io"><span>primary</span><span>@</span><span>acme-demo.io</span></span>
             </div>
             <div class="kv-row">
               <span class="kv-key">Mailto Link &amp; SVG Label</span>

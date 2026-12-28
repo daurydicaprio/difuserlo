@@ -158,6 +158,10 @@ const harnessHtml = demoHtml.replace(
           initBlurred.some((t) => t.includes('sk_test_51H8xDemoKeyForTestingOnly9988')) &&
           initBlurred.some((t) => t.includes('ghp_DemoToken1234567890abcdefghij'))
         );
+        check('SSH SHA256 fingerprint and ssh-ed25519 public key blurred automatically',
+          document.getElementById('ssh-fingerprint').classList.contains('difuserlo-blurred-el') &&
+          document.getElementById('ssh-pubkey').classList.contains('difuserlo-blurred-el')
+        );
 
         const apiInput = document.getElementById('api-key-input');
         const emailInput = document.getElementById('email-input');
@@ -191,7 +195,7 @@ const harnessHtml = demoHtml.replace(
         check('<select> with non-sensitive selected option stays readable',
           !backupSelect.classList.contains('difuserlo-blurred-el')
         );
-        backupSelect.selectedIndex = 1; // Switch to backup@daurydicaprio.com
+        backupSelect.selectedIndex = 1; // Switch to backup@acme-demo.io
         backupSelect.dispatchEvent(new Event('change', { bubbles: true }));
         await sleep(160);
         check('<select> blurs immediately when user changes selection to an email',
@@ -210,7 +214,7 @@ const harnessHtml = demoHtml.replace(
         check('Split-span email blurred & sensitive title tooltip stashed',
           splitEmail.classList.contains('difuserlo-blurred-el') &&
           !splitEmail.hasAttribute('title') &&
-          splitEmail.getAttribute('data-difuserlo-orig-title') === 'cdc@daurydicaprio.com'
+          splitEmail.getAttribute('data-difuserlo-orig-title') === 'primary@acme-demo.io'
         );
         check('mailto: link blurred automatically',
           mailtoLink.classList.contains('difuserlo-blurred-el')
@@ -323,7 +327,7 @@ const harnessHtml = demoHtml.replace(
         check('Master Pause clears all blurred elements, inline spans, and restores stashed title tooltips',
           document.querySelectorAll('.difuserlo-blurred-el, .difuserlo-blur-token').length === 0 &&
           !document.documentElement.classList.contains('difuserlo-blur-images') &&
-          splitEmail.getAttribute('title') === 'cdc@daurydicaprio.com' &&
+          splitEmail.getAttribute('title') === 'primary@acme-demo.io' &&
           !splitEmail.hasAttribute('data-difuserlo-orig-title')
         );
       } catch (err) {

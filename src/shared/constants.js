@@ -66,9 +66,9 @@
     },
     {
       key: 'tokens',
-      shortLabel: 'Tokens',
-      label: 'API Keys & Tokens',
-      description: 'Detects Stripe, GitHub, AWS, Google, Slack, OpenAI keys, JWTs, and Bearer tokens.'
+      shortLabel: 'Keys',
+      label: 'API Keys, Tokens & SSH/GPG',
+      description: 'Detects Stripe, GitHub, AWS, Google, OpenAI tokens, JWTs, SSH fingerprints (SHA256/MD5), SSH public keys, and GPG fingerprints.'
     },
     {
       key: 'phones',

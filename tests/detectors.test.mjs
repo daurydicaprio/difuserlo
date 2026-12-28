@@ -88,6 +88,26 @@ test('token detector catches Stripe, GitHub, AWS, Google, JWT, and Bearer tokens
   }
 });
 
+// 5b. SSH & GPG keys and fingerprints (GitHub SSH keys page, cloud VPS panels, etc.)
+test('token detector catches SSH SHA256/MD5 fingerprints, SSH public keys, and GPG fingerprints without MAC false positives', () => {
+  const matcher = detectors.createMatcher({ detectors: { tokens: true } });
+  const sshSamples = [
+    'SHA256:DemoHashAlpha1234567890+/AbCdEfGhIjKlMnOpQrS',
+    'SHA256:SyntheticKeyBeta987654321+ZyXwVuTsRqPoNmLkJi',
+    'MD5:12:34:56:78:9a:bc:de:f0:12:34:56:78:9a:bc:de:f0',
+    'aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99',
+    'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoSyntheticPublicKeyOnlyForTesting00 user@laptop',
+    '4AEE 18F8 3AFD EB23 1234 5678 9ABC DEF0 1234 5678'
+  ];
+  for (const s of sshSamples) {
+    const res = matcher.findMatches(`Key: ${s}`);
+    assert.equal(res.length, 1, `Expected 1 SSH/GPG match for ${s}`);
+    assert.equal(`Key: ${s}`.slice(res[0].start, res[0].end), s);
+  }
+  // Normal 6-octet MAC address & timestamps must NOT false-positive
+  assert.equal(matcher.findMatches('MAC: aa:bb:cc:dd:ee:ff at 18:42:51').length, 0);
+});
+
 // 6. Custom keywords & remembered site texts (case-insensitive, Unicode boundaries, overlap merging)
 test('custom keywords match case-insensitively with multi-word phrases and merge overlaps', () => {
   const matcher = detectors.createMatcher({

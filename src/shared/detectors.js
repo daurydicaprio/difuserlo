@@ -52,7 +52,7 @@
   // Explicitly excludes ISO dates (2026-12-28) and version strings (1.2.3.4)
   const PHONE_RE = /(?<![A-Za-z0-9._/-])(?:\+\d{1,3}[\s.-]?(?:\(\d{1,4}\)|\d{1,4})[\s.-]?\d{2,4}[\s.-]?\d{2,4}(?:[\s.-]?\d{1,4})?|\(\d{3}\)[\s.-]?\d{3}[\s.-]?\d{4}|\d{3}[\s-]\d{3}[\s-]\d{4})(?![A-Za-z0-9._/-])/g;
 
-  // API keys, cloud secrets, JWTs, Bearer tokens
+  // API keys, cloud secrets, JWTs, Bearer tokens, and SSH/GPG keys & fingerprints
   const TOKEN_PATTERNS = [
     // Stripe / OpenAI / Anthropic / GitHub / Google / AWS / Slack / Supabase / Twilio
     /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{16,}\b/g,
@@ -66,7 +66,18 @@
     // JWTs (header.payload.signature)
     /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{10,}\b/g,
     // Bearer token value
-    /\bBearer\s+[A-Za-z0-9._~+/=-]{20,}\b/g
+    /\bBearer\s+[A-Za-z0-9._~+/=-]{20,}\b/g,
+    // SSH SHA256 fingerprints (GitHub, GitLab, Bitbucket, cloud panels)
+    /\bSHA256:[A-Za-z0-9+/]{32,64}={0,2}(?![A-Za-z0-9+/=])/g,
+    // SSH MD5 16-octet fingerprints (e.g. DigitalOcean, AWS EC2, ssh-keygen -E md5)
+    /(?<![A-Za-z0-9:])(?:MD5:)?(?:[0-9a-fA-F]{2}:){15}[0-9a-fA-F]{2}(?![A-Za-z0-9:])/g,
+    // SSH public keys (ssh-ed25519, ssh-rsa, ecdsa-sha2-*, FIDO sk-ssh-*)
+    /\b(?:(?:sk-)?ssh-(?:rsa|ed25519|dss)(?:@openssh\.com)?|(?:sk-)?ecdsa-sha2-nistp(?:256|384|521)(?:@openssh\.com)?)\s+[A-Za-z0-9+/=]{32,}(?:\s+[^\s<>"']{1,80})?/g,
+    // PEM private/public key blocks & headers
+    /-----BEGIN [A-Z0-9 ]{2,32}KEY(?: BLOCK)?-----[\s\S]{0,4000}?-----END [A-Z0-9 ]{2,32}KEY(?: BLOCK)?-----/g,
+    /-----BEGIN [A-Z0-9 ]{2,32}KEY(?: BLOCK)?-----/g,
+    // GPG 40-hex spaced fingerprint (10 groups of 4 uppercase hex chars)
+    /(?<![A-Za-z0-9])(?:[0-9A-F]{4}\s){9}[0-9A-F]{4}(?![A-Za-z0-9])/g
   ];
 
   function isLikelyDate(text) {
