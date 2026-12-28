@@ -27,8 +27,11 @@
     'TEXTAREA',
     'INPUT',
     'SELECT',
-    'OPTION'
+    'OPTION',
+    'OPTGROUP'
   ]);
+
+  const COMPACT_CONTAINER_SELECTOR = 'a, button, code, dd, td, th, li, p, span, div, label, strong, em, b';
 
   const IS_TOP_FRAME = (() => {
     try {
@@ -342,6 +345,14 @@
   function clearBlursInScope(scope) {
     if (!scope || typeof scope.querySelectorAll !== 'function') return;
 
+    // 1. Restore any stashed sensitive title tooltips
+    const stashedTitles = scope.querySelectorAll('[data-difuserlo-orig-title]');
+    for (const el of stashedTitles) {
+      el.setAttribute('title', el.getAttribute('data-difuserlo-orig-title') || '');
+      el.removeAttribute('data-difuserlo-orig-title');
+    }
+
+    // 2. Remove element-level blur markers
     const blurredEls = scope.querySelectorAll('.difuserlo-blurred-el');
     for (const el of blurredEls) {
       el.classList.remove('difuserlo-blurred-el', 'difuserlo-temp-revealed');
@@ -349,6 +360,7 @@
       el.removeAttribute('data-difuserlo-auto');
     }
 
+    // 3. Unwrap inline token spans cleanly back to original text nodes
     const tokenSpans = scope.querySelectorAll('span.difuserlo-blur-token');
     const touchedParents = new Set();
     for (const span of tokenSpans) {
@@ -424,8 +436,9 @@
     if (!compiledMatcher || !compiledMatcher.hasAnyRules) return;
     if (!rootNode || typeof rootNode.querySelectorAll !== 'function') return;
 
+    // 1. Standard inputs, textarea, and button/submit inputs with sensitive values
     const inputs = rootNode.querySelectorAll(
-      'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="range"]):not([type="color"]), textarea'
+      'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]), textarea'
     );
 
     for (const input of inputs) {
@@ -444,6 +457,127 @@
       } else if (input.getAttribute('data-difuserlo-auto') === 'input') {
         input.classList.remove('difuserlo-blurred-el');
         input.removeAttribute('data-difuserlo-auto');
+      }
+    }
+
+    // 2. <select> dropdowns (e.g. GitHub Primary Email, AWS account picker, Stripe payout selector)
+    const selects = rootNode.querySelectorAll('select');
+    for (const sel of selects) {
+      if (isDifuserloUI(sel)) continue;
+      if (sel.hasAttribute('data-difuserlo-rule-id')) continue;
+
+      const selectedOpt =
+        sel.selectedIndex >= 0 && sel.options ? sel.options[sel.selectedIndex] : null;
+      const selectedText = selectedOpt ? (selectedOpt.text || selectedOpt.label || '') : '';
+      const selectedVal = (selectedOpt && selectedOpt.value) || sel.value || '';
+
+      const hasMatch =
+        (selectedText && compiledMatcher.findMatches(selectedText).length > 0) ||
+        (selectedVal && compiledMatcher.findMatches(selectedVal).length > 0);
+
+      if (hasMatch) {
+        sel.classList.add('difuserlo-blurred-el');
+        sel.setAttribute('data-difuserlo-auto', 'select');
+      } else if (sel.getAttribute('data-difuserlo-auto') === 'select') {
+        sel.classList.remove('difuserlo-blurred-el');
+        sel.removeAttribute('data-difuserlo-auto');
+      }
+    }
+
+    // 3. Compact contenteditable fields (e.g. Gmail recipient chips) when not being edited
+    const editables = rootNode.querySelectorAll('[contenteditable="true"], [contenteditable=""]');
+    for (const ed of editables) {
+      if (isDifuserloUI(ed)) continue;
+      if (ed.hasAttribute('data-difuserlo-rule-id')) continue;
+      if (document.activeElement === ed) continue;
+
+      const text = (ed.textContent || '').trim();
+      if (text.length >= 3 && text.length <= 140 && compiledMatcher.findMatches(text).length > 0) {
+        ed.classList.add('difuserlo-blurred-el');
+        ed.setAttribute('data-difuserlo-auto', 'editable');
+      } else if (ed.getAttribute('data-difuserlo-auto') === 'editable') {
+        ed.classList.remove('difuserlo-blurred-el');
+        ed.removeAttribute('data-difuserlo-auto');
+      }
+    }
+  }
+
+  /**
+   * Scan special DOM surfaces that TreeWalker skips or cannot match in a single text node:
+   * - mailto: / tel: links
+   * - SVG <text> / <tspan> dashboard labels
+   * - Sensitive strings split across multiple inline <span>s (e.g. <span>4532</span> <span>1488</span> ...)
+   * - Native HTML title="..." tooltips that would leak unblurred text on hover
+   */
+  function scanSpecialSurfaces(rootNode) {
+    if (!compiledMatcher || !compiledMatcher.hasAnyRules) return;
+    if (!rootNode || typeof rootNode.querySelectorAll !== 'function') return;
+
+    // 1. mailto: & tel: links
+    if (currentState.detectors && currentState.detectors.emails) {
+      for (const a of rootNode.querySelectorAll('a[href^="mailto:" i]')) {
+        if (isDifuserloUI(a) || a.closest('.difuserlo-blurred-el')) continue;
+        a.classList.add('difuserlo-blurred-el');
+        a.setAttribute('data-difuserlo-auto', 'mailto');
+      }
+    }
+    if (currentState.detectors && currentState.detectors.phones) {
+      for (const a of rootNode.querySelectorAll('a[href^="tel:" i]')) {
+        if (isDifuserloUI(a) || a.closest('.difuserlo-blurred-el')) continue;
+        a.classList.add('difuserlo-blurred-el');
+        a.setAttribute('data-difuserlo-auto', 'tel');
+      }
+    }
+
+    // 2. SVG <text> and <tspan> elements
+    for (const svgText of rootNode.querySelectorAll('svg text, svg tspan')) {
+      if (isDifuserloUI(svgText) || svgText.closest('.difuserlo-blurred-el')) continue;
+      const txt = (svgText.textContent || '').trim();
+      if (txt.length >= 3 && compiledMatcher.findMatches(txt).length > 0) {
+        svgText.classList.add('difuserlo-blurred-el');
+        svgText.setAttribute('data-difuserlo-auto', 'svg-text');
+      }
+    }
+
+    // 3. Split-span sensitive values (innermost-first so only the tightest split container blurs!)
+    const candidates = rootNode.querySelectorAll(COMPACT_CONTAINER_SELECTOR);
+    for (let i = candidates.length - 1; i >= 0; i--) {
+      const el = candidates[i];
+      if (isDifuserloUI(el)) continue;
+      if (el.classList.contains('difuserlo-blurred-el') || el.closest('.difuserlo-blurred-el')) continue;
+      if (el.children.length < 2 || el.children.length > 8) continue;
+      if (el.querySelector('input, select, textarea, table, form, section, article, main, nav')) continue;
+      if (el.querySelector('.difuserlo-blurred-el, .difuserlo-blur-token')) continue;
+
+      const combined = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (combined.length < 6 || combined.length > 100) continue;
+
+      const matches = compiledMatcher.findMatches(combined);
+      if (matches.length === 0) continue;
+
+      // Only blur the container if no single child text node alone matched (meaning it truly spans children)
+      let anyChildMatchedAlone = false;
+      for (const child of el.childNodes) {
+        const cText = (child.textContent || '').trim();
+        if (cText.length >= 2 && compiledMatcher.findMatches(cText).length > 0) {
+          anyChildMatchedAlone = true;
+          break;
+        }
+      }
+      if (!anyChildMatchedAlone) {
+        el.classList.add('difuserlo-blurred-el');
+        el.setAttribute('data-difuserlo-auto', 'split-match');
+      }
+    }
+
+    // 4. Native HTML title="..." hover tooltips that contain sensitive data
+    for (const titled of rootNode.querySelectorAll('[title]')) {
+      if (isDifuserloUI(titled)) continue;
+      const titleVal = titled.getAttribute('title') || '';
+      if (!titleVal || titleVal.length < 3) continue;
+      if (compiledMatcher.findMatches(titleVal).length > 0) {
+        titled.setAttribute('data-difuserlo-orig-title', titleVal);
+        titled.removeAttribute('title');
       }
     }
   }
@@ -521,6 +655,7 @@
   function scanScope(scope) {
     applySelectorRulesInScope(scope);
     scanInputs(scope);
+    scanSpecialSurfaces(scope);
     scanTextNodes(scope);
   }
 
@@ -751,7 +886,7 @@
     true
   );
 
-  // Live input rescanning
+  // Live input, select change, and details/popover toggle rescanning
   document.addEventListener(
     'input',
     (e) => {
@@ -759,6 +894,31 @@
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
         scheduleIncrementalScan();
       }
+    },
+    true
+  );
+
+  document.addEventListener(
+    'change',
+    (e) => {
+      if (!shouldRunBlur() || isDifuserloUI(e.target)) return;
+      if (
+        e.target &&
+        (e.target.tagName === 'SELECT' ||
+          e.target.tagName === 'INPUT' ||
+          e.target.tagName === 'TEXTAREA')
+      ) {
+        scheduleIncrementalScan();
+      }
+    },
+    true
+  );
+
+  document.addEventListener(
+    'toggle',
+    (e) => {
+      if (!shouldRunBlur() || isDifuserloUI(e.target)) return;
+      scheduleIncrementalScan();
     },
     true
   );

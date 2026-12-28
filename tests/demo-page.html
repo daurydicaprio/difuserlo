@@ -615,15 +615,50 @@
           </div>
         </section>
 
-        <!-- Shadow DOM & Embedded Account Menu Widget (Google-style popover test) -->
+        <!-- Shadow DOM & Special Edge Cases (Select, Split Spans, Mailto, SVG Text, Tooltips) -->
         <section class="card" id="embedded-widgets">
           <div class="section-header">
             <div>
-              <h2>Embedded Account Popover (Shadow DOM &amp; Iframe Test)</h2>
-              <div class="section-sub">Simulates Google account dropdowns &amp; encapsulated Web Components</div>
+              <h2>Embedded &amp; Special Edge Cases</h2>
+              <div class="section-sub">Simulates GitHub &lt;select&gt;, Google Shadow DOM, split spans, SVG text, mailto &amp; tooltips</div>
             </div>
-            <span class="badge badge-amber">Shadow DOM + Iframe</span>
+            <span class="badge badge-amber">Edge Cases</span>
           </div>
+
+          <div class="kv-list" style="margin-bottom: 12px;">
+            <div class="kv-row">
+              <span class="kv-key">Primary Email (&lt;select&gt; — GitHub bug regression)</span>
+              <select id="primary-email-select" aria-label="Primary email address">
+                <option value="cdc@daurydicaprio.com" selected>cdc@daurydicaprio.com</option>
+                <option value="all">Allow all verified emails</option>
+              </select>
+            </div>
+            <div class="kv-row">
+              <span class="kv-key">Backup Email (&lt;select&gt; — Non-sensitive selected)</span>
+              <select id="backup-email-select" aria-label="Backup email address">
+                <option value="all" selected>Allow all verified emails</option>
+                <option value="backup@daurydicaprio.com">backup@daurydicaprio.com</option>
+              </select>
+            </div>
+            <div class="kv-row">
+              <span class="kv-key">Split-Span Card (4 separate &lt;span&gt;s)</span>
+              <span id="split-card" class="kv-val mono"><span>4532</span> <span>1488</span> <span>0343</span> <span>6464</span></span>
+            </div>
+            <div class="kv-row">
+              <span class="kv-key">Split-Span Email &amp; Tooltip</span>
+              <span id="split-email-tooltip" class="kv-val mono" title="cdc@daurydicaprio.com"><span>cdc</span><span>@</span><span>daurydicaprio.com</span></span>
+            </div>
+            <div class="kv-row">
+              <span class="kv-key">Mailto Link &amp; SVG Label</span>
+              <div style="display:flex;align-items:center;gap:12px;">
+                <a id="mailto-link" href="mailto:support@acme-demo.io" style="color:#93b4ff;">Contact owner</a>
+                <svg width="190" height="22" aria-label="SVG email badge">
+                  <text id="svg-email-text" x="4" y="16" fill="#e6ecf5" font-size="12" font-family="monospace">svg.user@acme-demo.io</text>
+                </svg>
+              </div>
+            </div>
+          </div>
+
           <div id="shadow-account-host"></div>
         </section>
 

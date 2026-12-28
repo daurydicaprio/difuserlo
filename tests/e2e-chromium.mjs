@@ -182,6 +182,43 @@ const harnessHtml = demoHtml.replace(
           Boolean(shadowHost.shadowRoot.querySelector('style[data-difuserlo-shadow-style="true"]'))
         );
 
+        // 1b2. <select> dropdown with email (GitHub Primary Email bug) + non-sensitive <select> control + live change event
+        const primarySelect = document.getElementById('primary-email-select');
+        const backupSelect = document.getElementById('backup-email-select');
+        check('<select> with selected email is blurred automatically',
+          primarySelect.classList.contains('difuserlo-blurred-el')
+        );
+        check('<select> with non-sensitive selected option stays readable',
+          !backupSelect.classList.contains('difuserlo-blurred-el')
+        );
+        backupSelect.selectedIndex = 1; // Switch to backup@daurydicaprio.com
+        backupSelect.dispatchEvent(new Event('change', { bubbles: true }));
+        await sleep(160);
+        check('<select> blurs immediately when user changes selection to an email',
+          backupSelect.classList.contains('difuserlo-blurred-el')
+        );
+
+        // 1b3. Split-span card, split-span email, sensitive title tooltip, mailto link, SVG <text>
+        const splitCard = document.getElementById('split-card');
+        const splitEmail = document.getElementById('split-email-tooltip');
+        const mailtoLink = document.getElementById('mailto-link');
+        const svgEmail = document.getElementById('svg-email-text');
+        check('Split-span card (4 spans) blurred as tightest container',
+          splitCard.classList.contains('difuserlo-blurred-el') &&
+          !splitCard.parentElement.classList.contains('difuserlo-blurred-el')
+        );
+        check('Split-span email blurred & sensitive title tooltip stashed',
+          splitEmail.classList.contains('difuserlo-blurred-el') &&
+          !splitEmail.hasAttribute('title') &&
+          splitEmail.getAttribute('data-difuserlo-orig-title') === 'cdc@daurydicaprio.com'
+        );
+        check('mailto: link blurred automatically',
+          mailtoLink.classList.contains('difuserlo-blurred-el')
+        );
+        check('SVG <text> containing email blurred automatically',
+          svgEmail.classList.contains('difuserlo-blurred-el')
+        );
+
         // 1c. Hold Peek Key + Click temporarily reveals a single blurred item, and toggles back
         window.__difuserloEngine.setPeekKeyHeld(true);
         const ownerEmailEl = document.getElementById('owner-email');
@@ -280,12 +317,14 @@ const harnessHtml = demoHtml.replace(
           document.querySelectorAll('.difuserlo-blurred-el, .difuserlo-blur-token').length > 0
         );
 
-        // 7. Master Pause restores clean DOM
+        // 7. Master Pause restores clean DOM & stashed tooltips
         await window.Difuserlo.storage.updateState((s) => { s.enabled = false; return s; });
         await sleep(80);
-        check('Master Pause clears all blurred elements and inline spans cleanly',
+        check('Master Pause clears all blurred elements, inline spans, and restores stashed title tooltips',
           document.querySelectorAll('.difuserlo-blurred-el, .difuserlo-blur-token').length === 0 &&
-          !document.documentElement.classList.contains('difuserlo-blur-images')
+          !document.documentElement.classList.contains('difuserlo-blur-images') &&
+          splitEmail.getAttribute('title') === 'cdc@daurydicaprio.com' &&
+          !splitEmail.hasAttribute('data-difuserlo-orig-title')
         );
       } catch (err) {
         results.errors.push('UNCAUGHT: ' + (err && err.stack ? err.stack : String(err)));
