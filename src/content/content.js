@@ -68,6 +68,9 @@
   let toastTimer = null;
   let toastEl = null;
 
+  let stashedOriginalDocTitle = null;
+  let lastMaskedDocTitle = null;
+
   // --- Utility Helpers ---
 
   function getActiveHosts() {
@@ -342,6 +345,111 @@
     syncAllShadowStyles();
   }
 
+  function maskSensitiveString(str) {
+    if (!compiledMatcher || !str || typeof str !== 'string') return null;
+    const matches = compiledMatcher.findMatches(str);
+    if (matches.length === 0) return null;
+
+    let out = '';
+    let cursor = 0;
+    for (const r of matches) {
+      if (r.start > cursor) out += str.slice(cursor, r.start);
+      const len = Math.min(16, Math.max(6, r.end - r.start));
+      out += '•'.repeat(len);
+      cursor = r.end;
+    }
+    if (cursor < str.length) out += str.slice(cursor);
+    return out;
+  }
+
+  function restoreSelectOptions(selectEl) {
+    if (!selectEl || !selectEl.options) return;
+    for (const opt of selectEl.options) {
+      if (opt.hasAttribute('data-difuserlo-orig-text')) {
+        opt.textContent = opt.getAttribute('data-difuserlo-orig-text') || '';
+        opt.removeAttribute('data-difuserlo-orig-text');
+      }
+      if (opt.hasAttribute('data-difuserlo-orig-label')) {
+        opt.setAttribute('label', opt.getAttribute('data-difuserlo-orig-label') || '');
+        opt.removeAttribute('data-difuserlo-orig-label');
+      }
+    }
+  }
+
+  function maskSelectOptions(selectEl) {
+    if (!selectEl || !selectEl.options || !compiledMatcher) return;
+    if (selectEl.classList.contains('difuserlo-temp-revealed')) {
+      restoreSelectOptions(selectEl);
+      return;
+    }
+    for (const opt of selectEl.options) {
+      const origText = opt.hasAttribute('data-difuserlo-orig-text')
+        ? opt.getAttribute('data-difuserlo-orig-text')
+        : opt.textContent || '';
+      const maskedText = maskSensitiveString(origText);
+      if (maskedText !== null) {
+        if (!opt.hasAttribute('data-difuserlo-orig-text')) {
+          opt.setAttribute('data-difuserlo-orig-text', origText);
+        }
+        if (opt.textContent !== maskedText) {
+          opt.textContent = maskedText;
+        }
+      } else if (opt.hasAttribute('data-difuserlo-orig-text')) {
+        opt.textContent = origText;
+        opt.removeAttribute('data-difuserlo-orig-text');
+      }
+
+      if (opt.hasAttribute('label') || opt.hasAttribute('data-difuserlo-orig-label')) {
+        const origLabel = opt.hasAttribute('data-difuserlo-orig-label')
+          ? opt.getAttribute('data-difuserlo-orig-label')
+          : opt.getAttribute('label') || '';
+        const maskedLabel = maskSensitiveString(origLabel);
+        if (maskedLabel !== null) {
+          if (!opt.hasAttribute('data-difuserlo-orig-label')) {
+            opt.setAttribute('data-difuserlo-orig-label', origLabel);
+          }
+          if (opt.getAttribute('label') !== maskedLabel) {
+            opt.setAttribute('label', maskedLabel);
+          }
+        } else if (opt.hasAttribute('data-difuserlo-orig-label')) {
+          opt.setAttribute('label', origLabel);
+          opt.removeAttribute('data-difuserlo-orig-label');
+        }
+      }
+    }
+  }
+
+  function syncDocumentTitleMask() {
+    if (!IS_TOP_FRAME) return;
+    if (!shouldRunBlur() || !compiledMatcher || !compiledMatcher.hasAnyRules) {
+      if (stashedOriginalDocTitle !== null && document.title === lastMaskedDocTitle) {
+        document.title = stashedOriginalDocTitle;
+      }
+      stashedOriginalDocTitle = null;
+      lastMaskedDocTitle = null;
+      return;
+    }
+
+    const currentTitle = document.title || '';
+    // If site updated title dynamically (e.g. Gmail navigation), capture the fresh unmasked title
+    if (stashedOriginalDocTitle === null || currentTitle !== lastMaskedDocTitle) {
+      stashedOriginalDocTitle = currentTitle;
+    }
+
+    const masked = maskSensitiveString(stashedOriginalDocTitle);
+    if (masked !== null) {
+      lastMaskedDocTitle = masked;
+      if (document.title !== masked) {
+        document.title = masked;
+      }
+    } else {
+      if (document.title !== stashedOriginalDocTitle) {
+        document.title = stashedOriginalDocTitle;
+      }
+      lastMaskedDocTitle = null;
+    }
+  }
+
   function clearBlursInScope(scope) {
     if (!scope || typeof scope.querySelectorAll !== 'function') return;
 
@@ -352,7 +460,26 @@
       el.removeAttribute('data-difuserlo-orig-title');
     }
 
-    // 2. Remove element-level blur markers
+    // 2. Restore masked <select> and <datalist> <option> labels/values
+    for (const sel of scope.querySelectorAll('select')) {
+      restoreSelectOptions(sel);
+    }
+    for (const opt of scope.querySelectorAll('datalist option')) {
+      if (opt.hasAttribute('data-difuserlo-orig-val')) {
+        opt.setAttribute('value', opt.getAttribute('data-difuserlo-orig-val') || '');
+        opt.removeAttribute('data-difuserlo-orig-val');
+      }
+      if (opt.hasAttribute('data-difuserlo-orig-text')) {
+        opt.textContent = opt.getAttribute('data-difuserlo-orig-text') || '';
+        opt.removeAttribute('data-difuserlo-orig-text');
+      }
+      if (opt.hasAttribute('data-difuserlo-orig-label')) {
+        opt.setAttribute('label', opt.getAttribute('data-difuserlo-orig-label') || '');
+        opt.removeAttribute('data-difuserlo-orig-label');
+      }
+    }
+
+    // 3. Remove element-level blur markers
     const blurredEls = scope.querySelectorAll('.difuserlo-blurred-el');
     for (const el of blurredEls) {
       el.classList.remove('difuserlo-blurred-el', 'difuserlo-temp-revealed');
@@ -360,7 +487,7 @@
       el.removeAttribute('data-difuserlo-auto');
     }
 
-    // 3. Unwrap inline token spans cleanly back to original text nodes
+    // 4. Unwrap inline token spans cleanly back to original text nodes
     const tokenSpans = scope.querySelectorAll('span.difuserlo-blur-token');
     const touchedParents = new Set();
     for (const span of tokenSpans) {
@@ -460,27 +587,66 @@
       }
     }
 
-    // 2. <select> dropdowns (e.g. GitHub Primary Email, AWS account picker, Stripe payout selector)
+    // 2. <select> dropdowns:
+    //    - Mask every sensitive <option>'s visible text (keeps option.value intact!) so even the OS-native
+    //      expanded dropdown popup NEVER exposes emails/cards/tokens!
+    //    - Blur the closed <select> box when its currently selected option is sensitive.
     const selects = rootNode.querySelectorAll('select');
     for (const sel of selects) {
       if (isDifuserloUI(sel)) continue;
-      if (sel.hasAttribute('data-difuserlo-rule-id')) continue;
 
       const selectedOpt =
         sel.selectedIndex >= 0 && sel.options ? sel.options[sel.selectedIndex] : null;
-      const selectedText = selectedOpt ? (selectedOpt.text || selectedOpt.label || '') : '';
+      const selectedOrigText = selectedOpt
+        ? selectedOpt.hasAttribute('data-difuserlo-orig-text')
+          ? selectedOpt.getAttribute('data-difuserlo-orig-text') || ''
+          : selectedOpt.text || selectedOpt.label || ''
+        : '';
       const selectedVal = (selectedOpt && selectedOpt.value) || sel.value || '';
 
-      const hasMatch =
-        (selectedText && compiledMatcher.findMatches(selectedText).length > 0) ||
+      const selectedIsSensitive =
+        (selectedOrigText && compiledMatcher.findMatches(selectedOrigText).length > 0) ||
         (selectedVal && compiledMatcher.findMatches(selectedVal).length > 0);
 
-      if (hasMatch) {
+      maskSelectOptions(sel);
+
+      if (sel.hasAttribute('data-difuserlo-rule-id')) continue;
+
+      if (selectedIsSensitive) {
         sel.classList.add('difuserlo-blurred-el');
         sel.setAttribute('data-difuserlo-auto', 'select');
       } else if (sel.getAttribute('data-difuserlo-auto') === 'select') {
         sel.classList.remove('difuserlo-blurred-el');
         sel.removeAttribute('data-difuserlo-auto');
+      }
+    }
+
+    // 2b. <datalist> options (native browser autocomplete popup ignores CSS blur too)
+    for (const opt of rootNode.querySelectorAll('datalist option')) {
+      if (isDifuserloUI(opt)) continue;
+      const origVal = opt.hasAttribute('data-difuserlo-orig-val')
+        ? opt.getAttribute('data-difuserlo-orig-val')
+        : opt.getAttribute('value') || '';
+      const maskedVal = maskSensitiveString(origVal);
+      if (maskedVal !== null) {
+        if (!opt.hasAttribute('data-difuserlo-orig-val')) {
+          opt.setAttribute('data-difuserlo-orig-val', origVal);
+        }
+        if (opt.getAttribute('value') !== maskedVal) {
+          opt.setAttribute('value', maskedVal);
+        }
+      }
+      const origText = opt.hasAttribute('data-difuserlo-orig-text')
+        ? opt.getAttribute('data-difuserlo-orig-text')
+        : opt.textContent || '';
+      const maskedText = maskSensitiveString(origText);
+      if (maskedText !== null) {
+        if (!opt.hasAttribute('data-difuserlo-orig-text')) {
+          opt.setAttribute('data-difuserlo-orig-text', origText);
+        }
+        if (opt.textContent !== maskedText) {
+          opt.textContent = maskedText;
+        }
       }
     }
 
@@ -697,11 +863,13 @@
       clearAllBlurs();
 
       if (!shouldRunBlur()) {
+        syncDocumentTitleMask();
         reportBadgeStatus();
         return;
       }
 
       compiledMatcher = buildActiveMatcher();
+      syncDocumentTitleMask();
 
       if (document.body) {
         scanScope(document.body);
@@ -725,6 +893,7 @@
       if (isApplying || !shouldRunBlur() || !document.body) return;
       isApplying = true;
       try {
+        syncDocumentTitleMask();
         scanScope(document.body);
         const shadows = collectShadowRoots(document.body);
         for (const sr of shadows) {
@@ -746,16 +915,34 @@
     if (observer || !document.documentElement) return;
     observer = new MutationObserver((mutations) => {
       if (isApplying || !shouldRunBlur()) return;
+      let needsDomScan = false;
+      let titleChanged = false;
       for (const m of mutations) {
         if (isDifuserloUI(m.target)) continue;
+        if (
+          m.target.nodeName === 'TITLE' ||
+          (m.target.parentNode && m.target.parentNode.nodeName === 'TITLE')
+        ) {
+          titleChanged = true;
+          continue;
+        }
         if (m.type === 'childList' && (m.addedNodes.length > 0 || m.removedNodes.length > 0)) {
-          scheduleIncrementalScan();
-          return;
+          needsDomScan = true;
+        } else if (m.type === 'characterData') {
+          needsDomScan = true;
         }
-        if (m.type === 'characterData') {
-          scheduleIncrementalScan();
-          return;
+      }
+      if (titleChanged) {
+        // Mask <title> synchronously (works in 0ms even in background tabs where rAF is throttled!)
+        isApplying = true;
+        try {
+          syncDocumentTitleMask();
+        } finally {
+          isApplying = false;
         }
+      }
+      if (needsDomScan) {
+        scheduleIncrementalScan();
       }
     });
 
@@ -877,6 +1064,10 @@
       e.stopImmediatePropagation();
 
       const revealed = blurredNode.classList.toggle('difuserlo-temp-revealed');
+      if (blurredNode.tagName === 'SELECT') {
+        if (revealed) restoreSelectOptions(blurredNode);
+        else maskSelectOptions(blurredNode);
+      }
       notifyToast(
         revealed
           ? `Temporarily revealed (${Difuserlo.formatPeekKey(currentState.peekKey)}+Click again to re-blur)`

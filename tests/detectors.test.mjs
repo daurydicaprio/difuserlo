@@ -108,6 +108,27 @@ test('token detector catches SSH SHA256/MD5 fingerprints, SSH public keys, and G
   assert.equal(matcher.findMatches('MAC: aa:bb:cc:dd:ee:ff at 18:42:51').length, 0);
 });
 
+// 5c. DB connection strings with passwords & additional cloud/SaaS secrets
+test('token detector catches DB connection strings, webhook secrets, and cloud tokens', () => {
+  const matcher = detectors.createMatcher({ detectors: { tokens: true } });
+  const samples = [
+    'postgres://admin:SuperSecret99@db.acme-demo.internal:5432/prod',
+    'mongodb+srv://appuser:MyPass123@cluster0.demo.mongodb.net/main',
+    'redis://:redisSecretPass@cache.internal:6379/0',
+    'whsec_DemoWebhookSigningSecret1234567890abcd',
+    'glpat-DemoGitLabToken1234567890',
+    're_DemoResendApiKey1234567890abcd',
+    'gsk_DemoGroqApiKey1234567890abcdef'
+  ];
+  for (const s of samples) {
+    const res = matcher.findMatches(`Env: ${s}`);
+    assert.equal(res.length, 1, `Expected 1 secret match for ${s}`);
+    assert.equal(`Env: ${s}`.slice(res[0].start, res[0].end), s);
+  }
+  // Normal HTTPS URL without credentials must NOT match
+  assert.equal(matcher.findMatches('Visit https://daury.dev/docs today').length, 0);
+});
+
 // 6. Custom keywords & remembered site texts (case-insensitive, Unicode boundaries, overlap merging)
 test('custom keywords match case-insensitively with multi-word phrases and merge overlaps', () => {
   const matcher = detectors.createMatcher({

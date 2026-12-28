@@ -649,6 +649,20 @@
               </select>
             </div>
             <div class="kv-row">
+              <span class="kv-key">Autocomplete Datalist</span>
+              <div>
+                <input id="datalist-input" list="email-suggestions" placeholder="Pick contact" />
+                <datalist id="email-suggestions">
+                  <option id="dl-opt-email" value="hidden.datalist@acme-demo.io">hidden.datalist@acme-demo.io</option>
+                  <option id="dl-opt-safe" value="Team Alias">Team Alias</option>
+                </datalist>
+              </div>
+            </div>
+            <div class="kv-row">
+              <span class="kv-key">Database Connection URL</span>
+              <span id="db-conn-url" class="kv-val mono">postgres://admin:DemoPass42@db.acme-demo.io:5432/app</span>
+            </div>
+            <div class="kv-row">
               <span class="kv-key">Split-Span Card (4 separate &lt;span&gt;s)</span>
               <span id="split-card" class="kv-val mono"><span>4532</span> <span>1488</span> <span>0343</span> <span>6464</span></span>
             </div>

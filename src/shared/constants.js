@@ -67,8 +67,8 @@
     {
       key: 'tokens',
       shortLabel: 'Keys',
-      label: 'API Keys, Tokens & SSH/GPG',
-      description: 'Detects Stripe, GitHub, AWS, Google, OpenAI tokens, JWTs, SSH fingerprints (SHA256/MD5), SSH public keys, and GPG fingerprints.'
+      label: 'API Keys, DB URLs & SSH/GPG',
+      description: 'Detects Stripe/GitHub/GitLab/AWS/OpenAI/webhook tokens, database URLs with passwords, JWTs, SSH fingerprints & keys, and GPG fingerprints.'
     },
     {
       key: 'phones',

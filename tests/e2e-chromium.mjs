@@ -186,20 +186,46 @@ const harnessHtml = demoHtml.replace(
           Boolean(shadowHost.shadowRoot.querySelector('style[data-difuserlo-shadow-style="true"]'))
         );
 
-        // 1b2. <select> dropdown with email (GitHub Primary Email bug) + non-sensitive <select> control + live change event
+        // 1b2. <select> dropdown (closed blur + expanded <option> text masking + untouched option.value!)
         const primarySelect = document.getElementById('primary-email-select');
         const backupSelect = document.getElementById('backup-email-select');
-        check('<select> with selected email is blurred automatically',
-          primarySelect.classList.contains('difuserlo-blurred-el')
+        check('<select> with selected email is blurred & its expanded <option> text is masked without mutating value',
+          primarySelect.classList.contains('difuserlo-blurred-el') &&
+          !primarySelect.options[0].textContent.includes('@') &&
+          primarySelect.options[0].textContent.includes('•') &&
+          primarySelect.options[0].value === 'primary@acme-demo.io'
         );
-        check('<select> with non-sensitive selected option stays readable',
-          !backupSelect.classList.contains('difuserlo-blurred-el')
+        check('<select> with non-sensitive selected option stays readable while hidden email <option> inside is STILL masked',
+          !backupSelect.classList.contains('difuserlo-blurred-el') &&
+          backupSelect.options[0].textContent === 'Allow all verified emails' &&
+          !backupSelect.options[1].textContent.includes('@') &&
+          backupSelect.options[1].value === 'backup@acme-demo.io'
         );
         backupSelect.selectedIndex = 1; // Switch to backup@acme-demo.io
         backupSelect.dispatchEvent(new Event('change', { bubbles: true }));
         await sleep(160);
         check('<select> blurs immediately when user changes selection to an email',
           backupSelect.classList.contains('difuserlo-blurred-el')
+        );
+
+        // 1b2b. <datalist> options masked & DB URL blurred & document.title masked
+        const dlOptEmail = document.getElementById('dl-opt-email');
+        const dlOptSafe = document.getElementById('dl-opt-safe');
+        check('<datalist> email option is masked while non-sensitive option stays intact',
+          !dlOptEmail.getAttribute('value').includes('@') &&
+          dlOptSafe.getAttribute('value') === 'Team Alias'
+        );
+        check('Database connection string with password blurred automatically',
+          document.getElementById('db-conn-url').classList.contains('difuserlo-blurred-el')
+        );
+
+        const origTitle = document.title;
+        document.title = 'Inbox (3) - primary@acme-demo.io - Mail';
+        await sleep(180);
+        check('Browser tab document.title masks sensitive email automatically',
+          !document.title.includes('primary@acme-demo.io') &&
+          document.title.includes('Inbox (3)') &&
+          document.title.includes('•')
         );
 
         // 1b3. Split-span card, split-span email, sensitive title tooltip, mailto link, SVG <text>
@@ -321,15 +347,19 @@ const harnessHtml = demoHtml.replace(
           document.querySelectorAll('.difuserlo-blurred-el, .difuserlo-blur-token').length > 0
         );
 
-        // 7. Master Pause restores clean DOM & stashed tooltips
+        // 7. Master Pause restores clean DOM, tooltips, select/datalist options, and document.title
         await window.Difuserlo.storage.updateState((s) => { s.enabled = false; return s; });
         await sleep(80);
-        check('Master Pause clears all blurred elements, inline spans, and restores stashed title tooltips',
+        check('Master Pause clears all blurs and restores tooltips, <select>/<datalist> options, and document.title',
           document.querySelectorAll('.difuserlo-blurred-el, .difuserlo-blur-token').length === 0 &&
           !document.documentElement.classList.contains('difuserlo-blur-images') &&
           splitEmail.getAttribute('title') === 'primary@acme-demo.io' &&
-          !splitEmail.hasAttribute('data-difuserlo-orig-title')
+          !splitEmail.hasAttribute('data-difuserlo-orig-title') &&
+          primarySelect.options[0].textContent === 'primary@acme-demo.io' &&
+          dlOptEmail.getAttribute('value') === 'hidden.datalist@acme-demo.io' &&
+          document.title === 'Inbox (3) - primary@acme-demo.io - Mail'
         );
+        document.title = origTitle;
       } catch (err) {
         results.errors.push('UNCAUGHT: ' + (err && err.stack ? err.stack : String(err)));
       }

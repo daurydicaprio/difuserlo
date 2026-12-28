@@ -52,17 +52,27 @@
   // Explicitly excludes ISO dates (2026-12-28) and version strings (1.2.3.4)
   const PHONE_RE = /(?<![A-Za-z0-9._/-])(?:\+\d{1,3}[\s.-]?(?:\(\d{1,4}\)|\d{1,4})[\s.-]?\d{2,4}[\s.-]?\d{2,4}(?:[\s.-]?\d{1,4})?|\(\d{3}\)[\s.-]?\d{3}[\s.-]?\d{4}|\d{3}[\s-]\d{3}[\s-]\d{4})(?![A-Za-z0-9._/-])/g;
 
-  // API keys, cloud secrets, JWTs, Bearer tokens, and SSH/GPG keys & fingerprints
+  // API keys, cloud secrets, DB URLs, JWTs, Bearer tokens, and SSH/GPG keys & fingerprints
   const TOKEN_PATTERNS = [
-    // Stripe / OpenAI / Anthropic / GitHub / Google / AWS / Slack / Supabase / Twilio
+    // Stripe / OpenAI / Anthropic / GitHub / GitLab / Google / AWS / Slack / Supabase / Webhooks / SaaS
     /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{16,}\b/g,
+    /\bwhsec_[A-Za-z0-9+/=]{24,}\b/g,
     /\bsk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}\b/g,
     /\bgh[pousr]_[A-Za-z0-9]{20,}\b/g,
     /\bgithub_pat_[A-Za-z0-9_]{22,}\b/g,
+    /\bglpat-[A-Za-z0-9_-]{20,}\b/g,
     /\bAIza[0-9A-Za-z_-]{30,45}\b/g,
     /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
     /\bxox[baprs]-[0-9A-Za-z-]{10,}\b/g,
     /\b(?:sbp|sb_secret|sb_publishable)_[A-Za-z0-9_-]{18,}\b/g,
+    /\b(?:re|npm|hf|gsk)_[A-Za-z0-9_-]{20,}\b/g,
+    /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{20,}\b/g,
+    /\b(?:pypi|xai)-[A-Za-z0-9_-]{24,}\b/g,
+    /\b(?:dop|doo)_v1_[a-f0-9]{64}\b/g,
+    /\blin_api_[A-Za-z0-9]{30,}\b/g,
+    /\b\d{8,10}:AA[A-Za-z0-9_-]{33}\b/g,
+    // Database / broker connection strings with embedded credentials
+    /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?):\/\/[^\s"'<>`]{3,}@[^\s"'<>`]+/gi,
     // JWTs (header.payload.signature)
     /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{10,}\b/g,
     // Bearer token value
