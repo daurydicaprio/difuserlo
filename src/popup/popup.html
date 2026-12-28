@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Difuserlo</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="popup-shell" id="app">
+      <div class="lamp-ambient" aria-hidden="true"></div>
+
+      <!-- Header -->
+      <header class="header">
+        <div class="brand">
+          <div class="brand-emblem">
+            <img
+              src="../../assets/icons/icon48.png"
+              alt="Difuserlo"
+              width="28"
+              height="28"
+              class="brand-icon"
+            />
+          </div>
+          <div class="brand-copy">
+            <div class="brand-row">
+              <h1 class="brand-name">Difuserlo</h1>
+              <span class="version-pill">Version .001</span>
+            </div>
+            <p class="status-line">
+              <span class="status-dot" id="status-dot" aria-hidden="true"></span>
+              <span id="protection-label">Auto-protecting on load</span>
+            </p>
+          </div>
+        </div>
+
+        <div class="header-actions">
+          <button
+            type="button"
+            class="icon-btn"
+            id="theme-toggle-btn"
+            title="Switch to light mode"
+            aria-label="Toggle color theme"
+          >
+            <svg class="icon-sun" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"></circle>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+            </svg>
+            <svg class="icon-moon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"></path>
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            class="icon-btn"
+            id="settings-btn"
+            title="Open Settings"
+            aria-label="Open Settings"
+          >
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"></path>
+            </svg>
+          </button>
+
+          <label class="switch switch-master" title="Master On/Off">
+            <input type="checkbox" id="master-toggle" role="switch" checked />
+            <span class="switch-track" aria-hidden="true">
+              <span class="switch-thumb"></span>
+            </span>
+          </label>
+        </div>
+      </header>
+
+      <!-- Current Site Strip -->
+      <section class="site-strip" aria-label="Current website">
+        <div class="site-strip-main">
+          <div class="site-id">
+            <span class="site-globe" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"></circle>
+                <path d="M2 12h20"></path>
+                <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+              </svg>
+            </span>
+            <span class="site-host" id="site-host">Loading tab…</span>
+          </div>
+
+          <div class="site-strip-right">
+            <span class="count-pill" id="blur-count-badge">0 hidden</span>
+            <button type="button" class="site-pause-btn" id="site-pause-btn">Pause site</button>
+          </div>
+        </div>
+
+        <p class="site-unsupported-msg hidden" id="site-unsupported-msg">
+          Browser internal pages and extension stores are protected by the browser. Open any website to blur content.
+        </p>
+      </section>
+
+      <!-- Hero Action Cards -->
+      <section class="hero-actions" aria-label="Primary actions">
+        <button type="button" class="hero-btn hero-primary" id="pick-btn">
+          <div class="hero-top">
+            <span class="hero-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="7"></circle>
+                <path d="M12 2v3M12 19v3M2 12h3M19 12h3"></path>
+                <circle cx="12" cy="12" r="1.6" fill="currentColor"></circle>
+              </svg>
+            </span>
+            <span class="hero-title">Pick Element</span>
+          </div>
+          <div class="hero-bottom">
+            <span class="hero-desc">Click any field or menu</span>
+            <kbd class="kbd-chip" id="pick-shortcut-label">Alt+Shift+D</kbd>
+          </div>
+        </button>
+
+        <button type="button" class="hero-btn hero-panic" id="panic-btn" aria-pressed="false">
+          <div class="hero-top">
+            <span class="hero-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                <path d="M12 8v4M12 16h.01"></path>
+              </svg>
+            </span>
+            <span class="hero-title" id="panic-btn-label">Panic Curtain</span>
+          </div>
+          <div class="hero-bottom">
+            <span class="hero-desc" id="panic-btn-desc">Hide entire screen</span>
+            <kbd class="kbd-chip" id="panic-shortcut-label">Alt+Shift+P</kbd>
+          </div>
+        </button>
+      </section>
+
+      <!-- Smart Auto-Blur Strip -->
+      <section class="card" aria-label="Smart auto-blur detectors">
+        <div class="section-head">
+          <span class="section-label">Auto-Blur Detectors</span>
+          <span class="section-tag">Pages &amp; iframes</span>
+        </div>
+        <div class="detector-pills" id="detector-pills"></div>
+      </section>
+
+      <!-- Quick Controls Card -->
+      <section class="card controls-card" aria-label="Blur and reveal controls">
+        <div class="toggle-grid">
+          <label class="mini-toggle-row" for="autoblur-load-toggle">
+            <span class="mini-toggle-copy">
+              <span class="control-label">Hide on reload</span>
+              <span class="control-sub">Auto-blur every page</span>
+            </span>
+            <span class="switch">
+              <input type="checkbox" id="autoblur-load-toggle" role="switch" checked />
+              <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+            </span>
+          </label>
+
+          <label class="mini-toggle-row" for="blur-images-toggle">
+            <span class="mini-toggle-copy">
+              <span class="control-label">Blur images</span>
+              <span class="control-sub">Current site</span>
+            </span>
+            <span class="switch">
+              <input type="checkbox" id="blur-images-toggle" role="switch" />
+              <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+            </span>
+          </label>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="control-row-inline">
+          <span class="control-label">Strength</span>
+          <div class="segmented" id="blur-level-group" role="group" aria-label="Blur strength">
+            <button type="button" class="seg-btn" data-blur-level="light">Light</button>
+            <button type="button" class="seg-btn" data-blur-level="medium">Medium</button>
+            <button type="button" class="seg-btn" data-blur-level="strong">Strong</button>
+          </div>
+        </div>
+
+        <div class="control-row-stack">
+          <div class="control-row-meta">
+            <span class="control-label">Reveal Mode</span>
+            <button type="button" class="inline-link-btn" id="customize-shortcuts-btn">
+              <span id="peek-key-hint">Hold Alt</span> · Edit keys →
+            </button>
+          </div>
+          <div class="segmented" id="peek-mode-group" role="group" aria-label="Reveal mode">
+            <button type="button" class="seg-btn" data-peek-mode="fixed">Fixed</button>
+            <button type="button" class="seg-btn" data-peek-mode="key-hover">Key + Hover</button>
+            <button type="button" class="seg-btn" data-peek-mode="key-select">Key + Click</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Quick Site Memory -->
+      <section class="card rules-card" aria-label="Saved rules on this site">
+        <div class="rules-head">
+          <button
+            type="button"
+            class="rules-collapse-btn"
+            id="rules-toggle-btn"
+            aria-expanded="true"
+            aria-controls="rules-body"
+          >
+            <svg class="chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
+            <span class="section-label">Site Memory</span>
+            <span class="rules-count" id="rules-count-badge">0</span>
+          </button>
+
+          <button type="button" class="text-danger-btn hidden" id="clear-rules-btn">
+            Clear all
+          </button>
+        </div>
+
+        <div class="rules-body" id="rules-body">
+          <form class="quick-add-form" id="quick-add-form" autocomplete="off">
+            <input
+              type="text"
+              id="quick-word-input"
+              class="quick-input"
+              placeholder="Blur a word or name on this site…"
+              maxlength="120"
+              aria-label="Blur a word on this site"
+            />
+            <button type="submit" class="quick-add-btn" id="quick-add-btn">Add</button>
+          </form>
+          <p class="inline-error hidden" id="quick-add-error" role="alert"></p>
+
+          <ul class="rules-list" id="rules-list" aria-label="Saved rules for this site"></ul>
+          <p class="rules-empty" id="rules-empty">
+            Click Pick Element or right-click selected text to save rules for this domain.
+          </p>
+        </div>
+      </section>
+
+      <!-- Footer -->
+      <footer class="footer">
+        <div class="footer-links">
+          <span class="footer-ver">Version .001</span>
+          <span class="sep" aria-hidden="true">·</span>
+          <a href="https://daurydicaprio.com" target="_blank" rel="noopener noreferrer">daurydicaprio.com</a>
+          <span class="sep" aria-hidden="true">·</span>
+          <a href="https://daury.dev" target="_blank" rel="noopener noreferrer">daury.dev</a>
+        </div>
+        <button type="button" class="footer-settings-btn" id="footer-options-btn">
+          Settings
+        </button>
+      </footer>
+    </main>
+
+    <script src="../shared/constants.js"></script>
+    <script src="../shared/storage.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

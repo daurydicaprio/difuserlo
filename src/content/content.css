@@ -1,0 +1,235 @@
+/* Difuserlo — Scoped Page Blur, Reveal & Overlay Styles (Version .001) */
+
+:root {
+  --difuserlo-blur: 11px;
+}
+
+/* Blurred Elements & Inline Sensitive Text Tokens */
+.difuserlo-blurred-el,
+.difuserlo-blur-token {
+  filter: blur(var(--difuserlo-blur, 11px)) !important;
+  transition: filter 140ms ease, outline-color 140ms ease !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
+.difuserlo-blur-token {
+  display: inline !important;
+  border-radius: 3px !important;
+}
+
+/* Peek mode: reveal while holding chosen Peek key AND hovering */
+html.difuserlo-peek-enabled.difuserlo-peek-key-held .difuserlo-blurred-el:hover,
+html.difuserlo-peek-enabled.difuserlo-peek-key-held .difuserlo-blur-token:hover {
+  filter: none !important;
+  cursor: pointer !important;
+}
+
+/* Temporarily revealed item (Hold Peek Key + Click in key-select mode) */
+.difuserlo-blurred-el.difuserlo-temp-revealed,
+.difuserlo-blur-token.difuserlo-temp-revealed {
+  filter: none !important;
+  outline: 1.5px dashed rgba(245, 166, 35, 0.72) !important;
+  outline-offset: 2px !important;
+  border-radius: 4px !important;
+  user-select: auto !important;
+  -webkit-user-select: auto !important;
+}
+
+/* Quick Blur Images mode for the current site */
+html.difuserlo-blur-images img:not([data-difuserlo-ui="true"]),
+html.difuserlo-blur-images picture:not([data-difuserlo-ui="true"]),
+html.difuserlo-blur-images video:not([data-difuserlo-ui="true"]),
+html.difuserlo-blur-images canvas:not([data-difuserlo-ui="true"]) {
+  filter: blur(var(--difuserlo-blur, 11px)) !important;
+  transition: filter 140ms ease !important;
+}
+
+html.difuserlo-blur-images img.difuserlo-temp-revealed,
+html.difuserlo-blur-images picture.difuserlo-temp-revealed {
+  filter: none !important;
+}
+
+html.difuserlo-blur-images.difuserlo-peek-enabled.difuserlo-peek-key-held img:not([data-difuserlo-ui="true"]):hover,
+html.difuserlo-blur-images.difuserlo-peek-enabled.difuserlo-peek-key-held picture:not([data-difuserlo-ui="true"]):hover {
+  filter: none !important;
+}
+
+/* Visual Picker Mode */
+html.difuserlo-picker-active,
+html.difuserlo-picker-active * {
+  cursor: crosshair !important;
+}
+
+#difuserlo-picker-highlight {
+  position: fixed !important;
+  z-index: 2147483645 !important;
+  pointer-events: none !important;
+  border: 2px solid #f5a623 !important;
+  background: rgba(245, 166, 35, 0.14) !important;
+  border-radius: 6px !important;
+  box-shadow: 0 0 0 1px rgba(20, 18, 16, 0.6), 0 0 18px rgba(245, 166, 35, 0.38) !important;
+  transition: top 45ms ease, left 45ms ease, width 45ms ease, height 45ms ease !important;
+  display: none;
+  box-sizing: border-box !important;
+}
+
+#difuserlo-picker-highlight.difuserlo-highlight-remove {
+  border-color: #f87171 !important;
+  background: rgba(248, 113, 113, 0.14) !important;
+  box-shadow: 0 0 0 1px rgba(20, 18, 16, 0.6), 0 0 18px rgba(248, 113, 113, 0.35) !important;
+}
+
+#difuserlo-picker-tag {
+  position: fixed !important;
+  z-index: 2147483646 !important;
+  pointer-events: none !important;
+  background: #171412 !important;
+  color: #f7efe2 !important;
+  border: 1px solid rgba(245, 166, 35, 0.55) !important;
+  border-radius: 6px !important;
+  padding: 3px 8px !important;
+  font: 500 11px/1.3 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5) !important;
+  max-width: 280px !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  display: none;
+}
+
+#difuserlo-picker-hud {
+  position: fixed !important;
+  top: 14px !important;
+  left: 50% !important;
+  transform: translateX(-50%) !important;
+  z-index: 2147483647 !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  padding: 9px 14px !important;
+  background: rgba(20, 18, 16, 0.94) !important;
+  color: #f7efe2 !important;
+  border: 1px solid rgba(245, 166, 35, 0.45) !important;
+  border-radius: 999px !important;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48) !important;
+  font: 500 13px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+  backdrop-filter: blur(12px) !important;
+  cursor: default !important;
+}
+
+#difuserlo-picker-hud .difuserlo-dot {
+  width: 9px !important;
+  height: 9px !important;
+  border-radius: 50% !important;
+  background: #f5a623 !important;
+  box-shadow: 0 0 10px #f5a623 !important;
+  flex-shrink: 0 !important;
+}
+
+#difuserlo-picker-hud button {
+  all: unset !important;
+  cursor: pointer !important;
+  background: rgba(245, 166, 35, 0.16) !important;
+  color: #ffd27d !important;
+  border: 1px solid rgba(245, 166, 35, 0.42) !important;
+  border-radius: 999px !important;
+  padding: 4px 10px !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
+#difuserlo-picker-hud button:hover {
+  background: rgba(245, 166, 35, 0.28) !important;
+}
+
+/* Instant Panic Curtain */
+#difuserlo-panic-curtain {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 2147483647 !important;
+  background: rgba(16, 14, 12, 0.74) !important;
+  backdrop-filter: blur(34px) saturate(0.7) !important;
+  -webkit-backdrop-filter: blur(34px) saturate(0.7) !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+}
+
+#difuserlo-panic-curtain .difuserlo-panic-card {
+  background: rgba(24, 21, 18, 0.94) !important;
+  border: 1px solid rgba(245, 166, 35, 0.35) !important;
+  border-radius: 16px !important;
+  padding: 24px 30px !important;
+  text-align: center !important;
+  color: #f7efe2 !important;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55) !important;
+  max-width: 380px !important;
+}
+
+#difuserlo-panic-curtain .difuserlo-panic-title {
+  font-size: 16px !important;
+  font-weight: 700 !important;
+  margin: 0 0 6px 0 !important;
+  color: #ffd27d !important;
+}
+
+#difuserlo-panic-curtain .difuserlo-panic-sub {
+  font-size: 13px !important;
+  color: #b8afa3 !important;
+  margin: 0 0 16px 0 !important;
+  line-height: 1.45 !important;
+}
+
+#difuserlo-panic-curtain .difuserlo-panic-btn {
+  all: unset !important;
+  cursor: pointer !important;
+  display: inline-block !important;
+  background: #f5a623 !important;
+  color: #161310 !important;
+  font-weight: 700 !important;
+  font-size: 13px !important;
+  padding: 8px 18px !important;
+  border-radius: 10px !important;
+}
+
+#difuserlo-panic-curtain .difuserlo-panic-btn:hover {
+  background: #ffb947 !important;
+}
+
+/* Subtle Toast Notification */
+#difuserlo-toast {
+  position: fixed !important;
+  bottom: 18px !important;
+  right: 18px !important;
+  z-index: 2147483647 !important;
+  background: rgba(20, 18, 16, 0.95) !important;
+  color: #f7efe2 !important;
+  border: 1px solid rgba(245, 166, 35, 0.42) !important;
+  border-radius: 10px !important;
+  padding: 10px 14px !important;
+  font: 500 13px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.48) !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  max-width: 360px !important;
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 160ms ease, transform 160ms ease !important;
+}
+
+#difuserlo-toast.difuserlo-toast-show {
+  opacity: 1 !important;
+  transform: translateY(0) !important;
+}
+
+#difuserlo-toast button {
+  all: unset !important;
+  cursor: pointer !important;
+  color: #f5a623 !important;
+  font-weight: 700 !important;
+  font-size: 12px !important;
+  padding-left: 6px !important;
+}

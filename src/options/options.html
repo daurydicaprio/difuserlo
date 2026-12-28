@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Difuserlo Settings — Version .001</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <div class="page-glow" aria-hidden="true"></div>
+
+    <div class="workspace">
+      <!-- Sticky Left Navigation Rail -->
+      <aside class="sidebar" aria-label="Settings navigation">
+        <div class="brand">
+          <div class="brand-emblem">
+            <img
+              src="../../assets/icons/icon48.png"
+              alt="Difuserlo"
+              width="32"
+              height="32"
+              class="brand-icon"
+            />
+          </div>
+          <div class="brand-copy">
+            <div class="brand-title-row">
+              <h1 class="brand-title">Difuserlo</h1>
+              <span class="version-badge" id="version-badge">Version .001</span>
+            </div>
+            <p class="brand-sub">Local privacy studio</p>
+          </div>
+        </div>
+
+        <nav class="side-nav">
+          <a href="#detectors" class="nav-link is-active" data-nav="detectors">
+            <span>Smart Detectors</span>
+            <span class="nav-pill" id="nav-detectors-count">3/4</span>
+          </a>
+          <a href="#shortcuts" class="nav-link" data-nav="shortcuts">
+            <span>Shortcuts &amp; Reveal</span>
+          </a>
+          <a href="#keywords" class="nav-link" data-nav="keywords">
+            <span>Global Keywords</span>
+            <span class="nav-pill" id="nav-keywords-count">0</span>
+          </a>
+          <a href="#sites" class="nav-link" data-nav="sites">
+            <span>Sites &amp; Memory</span>
+            <span class="nav-pill" id="nav-sites-count">0</span>
+          </a>
+          <a href="#privacy" class="nav-link" data-nav="privacy">
+            <span>Privacy &amp; Permissions</span>
+          </a>
+        </nav>
+
+        <div class="sidebar-bottom">
+          <div class="save-bar">
+            <span class="save-pill" id="save-indicator" role="status" aria-live="polite" hidden>
+              <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+                <path d="M13.2 4.3 6.6 10.9 3.2 7.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span id="save-indicator-text">Saved</span>
+            </span>
+
+            <button type="button" class="theme-btn" id="theme-toggle" aria-label="Toggle color theme">
+              <svg class="icon-sun" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+                <circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.9" />
+                <path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+              </svg>
+              <svg class="icon-moon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+                <path d="M20.2 14.5A8.5 8.5 0 0 1 9.5 3.8a8.5 8.5 0 1 0 10.7 10.7Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span id="theme-toggle-label">Light Mode</span>
+            </button>
+          </div>
+
+          <div class="author-card">
+            <div class="author-ver">Difuserlo · <span id="footer-version">Version .001</span></div>
+            <div class="author-links">
+              <a href="https://daurydicaprio.com" target="_blank" rel="noopener noreferrer">daurydicaprio.com</a>
+              <span>·</span>
+              <a href="https://daury.dev" target="_blank" rel="noopener noreferrer">daury.dev</a>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Main Settings Content -->
+      <main class="content">
+        <!-- Section 1: Smart Detectors + Live Interactive Sandbox -->
+        <section class="card" id="detectors" aria-labelledby="heading-detectors">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title" id="heading-detectors">Smart Detectors</h2>
+              <p class="card-subtitle">
+                Runs 100% locally across web pages, menus, nested iframes, and Shadow DOM.
+              </p>
+            </div>
+            <span class="pill-accent">Auto-active · On-device</span>
+          </div>
+
+          <div class="detector-grid" id="detector-list"></div>
+
+          <div class="sandbox">
+            <div class="sandbox-head">
+              <div>
+                <h3 class="sandbox-title">Live Interactive Sandbox</h3>
+                <p class="sandbox-sub" id="sandbox-hint">
+                  Test your detectors, keywords, and Reveal Mode live below.
+                </p>
+              </div>
+              <div class="sandbox-actions">
+                <button type="button" class="btn btn-ghost btn-sm" id="preview-peek-btn" aria-pressed="false">
+                  Reveal all
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm" id="preview-reset-btn">
+                  Reset sample
+                </button>
+              </div>
+            </div>
+
+            <div class="sandbox-grid">
+              <div class="sandbox-pane">
+                <label for="preview-input" class="pane-label">Editable Sample</label>
+                <textarea
+                  id="preview-input"
+                  class="textarea sandbox-textarea"
+                  rows="5"
+                  spellcheck="false"
+                ></textarea>
+              </div>
+
+              <div class="sandbox-pane">
+                <div class="pane-label-row">
+                  <span class="pane-label">Live Blurred Output</span>
+                  <span class="pane-hint" id="preview-mode-hint">Hold Alt + Click to reveal</span>
+                </div>
+                <div
+                  class="sandbox-output"
+                  id="preview-output"
+                  aria-label="Live blurred preview"
+                ></div>
+              </div>
+            </div>
+
+            <div class="sandbox-summary" id="preview-summary"></div>
+          </div>
+        </section>
+
+        <!-- Section 2: Shortcuts, Auto-Blur & Reveal Behavior -->
+        <section class="card" id="shortcuts" aria-labelledby="heading-shortcuts">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title" id="heading-shortcuts">Shortcuts &amp; Reveal</h2>
+              <p class="card-subtitle">
+                Customize keys so nothing clashes with Helium Browser, Chrome, or your OS shortcuts.
+              </p>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" id="reset-shortcuts-btn">
+              Reset defaults
+            </button>
+          </div>
+
+          <label class="row-toggle" for="autoblur-load-toggle">
+            <div class="row-copy">
+              <span class="row-title">Hide sensitive info automatically on page load &amp; reload</span>
+              <span class="row-desc">
+                Enabled by default. Blurs emails, cards, tokens, and saved rules as soon as pages and iframes load.
+              </span>
+            </div>
+            <span class="switch">
+              <input type="checkbox" id="autoblur-load-toggle" />
+              <span class="switch-track" aria-hidden="true"></span>
+            </span>
+          </label>
+
+          <div class="divider"></div>
+
+          <!-- Interactive Shortcut Recorder -->
+          <div class="subsection">
+            <div class="sub-head">
+              <div>
+                <h3 class="sub-title">Custom Keyboard Shortcuts</h3>
+                <p class="sub-desc">
+                  Click <strong>Record</strong> and press any key combo (e.g. <code>Ctrl+Shift+B</code>, <code>Alt+X</code>, or <code>F8</code>). Works immediately on all tabs.
+                </p>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" id="open-shortcuts-btn">
+                Browser shortcuts ↗
+              </button>
+            </div>
+
+            <div class="shortcut-list">
+              <div class="shortcut-row" data-shortcut-row="picker">
+                <div class="shortcut-info">
+                  <span class="shortcut-name">Pick Element</span>
+                  <span class="shortcut-desc">Click any element or menu item (including inside iframes) to blur or unblur</span>
+                </div>
+                <div class="shortcut-controls">
+                  <kbd class="kbd-display" id="shortcut-picker-display">Alt+Shift+D</kbd>
+                  <button type="button" class="btn btn-secondary btn-sm" id="record-picker-btn">Record</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="clear-picker-btn" title="Disable shortcut">Clear</button>
+                </div>
+              </div>
+
+              <div class="shortcut-row" data-shortcut-row="panic">
+                <div class="shortcut-info">
+                  <span class="shortcut-name">Panic Curtain</span>
+                  <span class="shortcut-desc">Instantly cover the entire viewport with a frosted blur curtain</span>
+                </div>
+                <div class="shortcut-controls">
+                  <kbd class="kbd-display" id="shortcut-panic-display">Alt+Shift+P</kbd>
+                  <button type="button" class="btn btn-secondary btn-sm" id="record-panic-btn">Record</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="clear-panic-btn" title="Disable shortcut">Clear</button>
+                </div>
+              </div>
+            </div>
+
+            <p class="field-hint" id="shortcut-feedback" role="status" aria-live="polite"></p>
+          </div>
+
+          <div class="divider"></div>
+
+          <!-- Peek Key & Reveal Mode -->
+          <div class="subsection">
+            <h3 class="sub-title">Peek Key &amp; Reveal Behavior</h3>
+            <p class="sub-desc">
+              Everything sensitive stays blurred by default. Choose how you want to temporarily inspect an item when needed.
+            </p>
+
+            <div class="peek-key-row">
+              <span class="inline-label">Peek modifier key</span>
+              <div class="pill-group" id="peek-key-group" role="radiogroup" aria-label="Peek modifier key"></div>
+            </div>
+
+            <div class="reveal-grid" id="peek-mode-group" role="radiogroup" aria-label="Reveal behavior"></div>
+          </div>
+
+          <div class="divider"></div>
+
+          <!-- Blur Strength & Smart Picker Memory -->
+          <div class="subsection">
+            <h3 class="sub-title">Blur Strength</h3>
+            <div class="strength-grid" id="blur-level-group" role="radiogroup" aria-label="Blur strength"></div>
+          </div>
+
+          <div class="divider"></div>
+
+          <label class="row-toggle" for="remember-text-toggle">
+            <div class="row-copy">
+              <span class="row-title">Smart Picker Memory (Element + Text)</span>
+              <span class="row-desc">
+                When you click a field with the picker, also remember its text across the rest of that website.
+              </span>
+            </div>
+            <span class="switch">
+              <input type="checkbox" id="remember-text-toggle" />
+              <span class="switch-track" aria-hidden="true"></span>
+            </span>
+          </label>
+        </section>
+
+        <!-- Section 3: Global Keywords & Names -->
+        <section class="card" id="keywords" aria-labelledby="heading-keywords">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title" id="heading-keywords">Global Keywords &amp; Names</h2>
+              <p class="card-subtitle">
+                Blur personal names, company names, private domains, or custom strings on every website.
+              </p>
+            </div>
+            <span class="meta-count" id="keywords-count">0 saved</span>
+          </div>
+
+          <form class="keyword-form" id="keyword-form" autocomplete="off">
+            <label for="keyword-input" class="sr-only">Add global keyword</label>
+            <input
+              type="text"
+              id="keyword-input"
+              class="text-input"
+              placeholder="e.g. Daury, Acme LLC, private-project.dev"
+              maxlength="120"
+            />
+            <button type="submit" class="btn btn-primary" id="keyword-add-btn">Add Keyword</button>
+          </form>
+          <p class="field-hint" id="keyword-feedback" role="status" aria-live="polite"></p>
+
+          <details class="bulk-details">
+            <summary class="bulk-summary">Bulk add multiple lines</summary>
+            <div class="bulk-body">
+              <textarea
+                id="bulk-textarea"
+                class="textarea"
+                rows="4"
+                placeholder="Jordan Vance&#10;Acme Holdings&#10;internal.acme.dev"
+              ></textarea>
+              <div class="bulk-actions">
+                <span class="muted-note">Lines shorter than 2 characters are ignored.</span>
+                <button type="button" class="btn btn-secondary btn-sm" id="bulk-add-btn">
+                  Add all lines
+                </button>
+              </div>
+            </div>
+          </details>
+
+          <div class="chips-toolbar" id="keywords-toolbar" hidden>
+            <span class="toolbar-label">Active keywords</span>
+            <div class="inline-confirm-wrap">
+              <button type="button" class="btn-text-danger" id="clear-keywords-btn">Clear all</button>
+              <div class="inline-confirm" id="clear-keywords-confirm" hidden>
+                <span class="confirm-prompt">Remove all?</span>
+                <button type="button" class="btn btn-danger btn-sm" id="clear-keywords-yes">Confirm</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="clear-keywords-no">Cancel</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="chips-list" id="keywords-list"></div>
+        </section>
+
+        <!-- Section 4: Sites, Paused Domains & Backup -->
+        <section class="card" id="sites" aria-labelledby="heading-sites">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title" id="heading-sites">Sites &amp; Memory</h2>
+              <p class="card-subtitle">
+                Review remembered elements, site words, paused domains, or back up your configuration.
+              </p>
+            </div>
+            <div class="backup-actions">
+              <button type="button" class="btn btn-secondary btn-sm" id="export-btn">Export JSON</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="import-btn">Import JSON</button>
+              <input type="file" id="import-file-input" accept="application/json" hidden />
+            </div>
+          </div>
+          <p class="field-hint" id="backup-feedback" role="status" aria-live="polite"></p>
+
+          <div class="paused-block" id="paused-sites-block" hidden>
+            <h3 class="sub-title">Paused Websites</h3>
+            <p class="sub-desc">Difuserlo stays paused on these domains until you resume them.</p>
+            <div class="chips-list" id="paused-sites-list"></div>
+            <div class="divider"></div>
+          </div>
+
+          <div class="sites-header-row">
+            <h3 class="sub-title">Saved Site Rules</h3>
+            <span class="meta-count" id="sites-count">0 sites</span>
+          </div>
+          <div class="sites-list" id="sites-list"></div>
+        </section>
+
+        <!-- Section 5: Privacy & Permissions -->
+        <section class="card" id="privacy" aria-labelledby="heading-privacy">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title" id="heading-privacy">Privacy &amp; Permissions</h2>
+              <p class="card-subtitle">
+                Full transparency for Chrome Web Store compliance and user trust.
+              </p>
+            </div>
+            <span class="pill-green">100% Local</span>
+          </div>
+
+          <div class="privacy-callout">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" class="privacy-icon">
+              <path d="M12 3 4.5 6.2v5.4c0 4.8 3.2 9.1 7.5 10.4 4.3-1.3 7.5-5.6 7.5-10.4V6.2L12 3Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+              <path d="m9.2 12.2 2 2 3.8-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <p>
+              <strong>Zero telemetry, zero external servers, zero data collection.</strong>
+              Every detector, keyword, and site rule executes strictly inside your browser using
+              <code>chrome.storage.local</code>.
+            </p>
+          </div>
+
+          <div class="perms-grid">
+            <div class="perm-card">
+              <code class="perm-name">http://*/* · https://*/*</code>
+              <p class="perm-desc">Required so Difuserlo automatically blurs emails, cards, tokens, and saved rules on page load and inside nested iframes (like Google account menus).</p>
+            </div>
+            <div class="perm-card">
+              <code class="perm-name">storage</code>
+              <p class="perm-desc">Stores your keywords, site memory, shortcuts, and theme locally on your device.</p>
+            </div>
+            <div class="perm-card">
+              <code class="perm-name">activeTab &amp; scripting</code>
+              <p class="perm-desc">Activates the picker and panic curtain cleanly on open tabs without requiring a browser restart.</p>
+            </div>
+            <div class="perm-card">
+              <code class="perm-name">contextMenus</code>
+              <p class="perm-desc">Adds the right-click "Blur with Difuserlo" shortcut for selected text.</p>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script src="../shared/constants.js"></script>
+    <script src="../shared/storage.js"></script>
+    <script src="../shared/detectors.js"></script>
+    <script src="options.js"></script>
+  </body>
+</html>

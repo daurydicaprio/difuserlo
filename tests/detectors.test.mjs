@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const Difuserlo = require('../src/shared/constants.js');
+const storage = require('../src/shared/storage.js');
+const detectors = require('../src/shared/detectors.js');
+
+let passed = 0;
+function test(name, fn) {
+  fn();
+  passed++;
+  console.log(`  ✓ ${name}`);
+}
+
+console.log('Running Difuserlo (Version .001) unit tests...');
+
+// 1. Constants & URL normalization
+test('normalizeHost extracts clean lowercase hostname', () => {
+  assert.equal(Difuserlo.normalizeHost('https://Dashboard.Stripe.com/test/payments'), 'dashboard.stripe.com');
+  assert.equal(Difuserlo.normalizeHost('http://localhost:3000/admin'), 'localhost');
+  assert.equal(Difuserlo.normalizeHost('chrome://extensions'), '');
+  assert.equal(Difuserlo.normalizeHost('about:blank'), '');
+});
+
+test('isSupportedUrl accepts only http/https', () => {
+  assert.equal(Difuserlo.isSupportedUrl('https://daury.dev'), true);
+  assert.equal(Difuserlo.isSupportedUrl('http://localhost:5173'), true);
+  assert.equal(Difuserlo.isSupportedUrl('chrome://settings'), false);
+  assert.equal(Difuserlo.isSupportedUrl('chrome-extension://abc/popup.html'), false);
+});
+
+// 2. Luhn card validation
+test('validates real-format test Luhn cards and rejects invalid ones', () => {
+  assert.equal(detectors.isValidLuhn('4532148803436464'), true); // Valid Visa Luhn
+  assert.equal(detectors.isValidLuhn('4242424242424242'), true); // Stripe test Visa
+  assert.equal(detectors.isValidLuhn('4111111111111111'), true); // Standard test Visa
+  assert.equal(detectors.isValidLuhn('5555555555554444'), true); // Stripe test MC
+  assert.equal(detectors.isValidLuhn('1234567890123456'), false); // Fails Luhn
+  assert.equal(detectors.isValidLuhn('0000000000000000'), false); // All zeros rejected
+  assert.equal(detectors.isValidLuhn('4242'), false); // Too short
+});
+
+test('card detector matches formatted Luhn cards and masked cards without false positives', () => {
+  const matcher = detectors.createMatcher({ detectors: { cards: true } });
+
+  const text1 = 'Card: 4532 1488 0343 6464 and backup •••• •••• •••• 4242 (Order #9988776655443322)';
+  const matches = matcher.findMatches(text1).map((m) => text1.slice(m.start, m.end));
+  assert.deepEqual(matches, ['4532 1488 0343 6464', '•••• •••• •••• 4242']);
+
+  // Invalid Luhn / normal invoice numbers must NOT match
+  const safeText = 'Invoice 1234567890123456 on 2026-12-28 total $1,250.00';
+  assert.equal(matcher.findMatches(safeText).length, 0);
+});
+
+// 3. Emails
+test('email detector matches emails cleanly inside sentences', () => {
+  const matcher = detectors.createMatcher({ detectors: { emails: true } });
+  const text = 'Contact jordan.vance@acme-demo.io or billing+dev@daury.dev today.';
+  const matches = matcher.findMatches(text).map((m) => text.slice(m.start, m.end));
+  assert.deepEqual(matches, ['jordan.vance@acme-demo.io', 'billing+dev@daury.dev']);
+});
+
+// 4. Phones (zero false positives on ISO dates or versions)
+test('phone detector matches phone formats and ignores dates/versions', () => {
+  const matcher = detectors.createMatcher({ detectors: { phones: true } });
+  const text = 'Call +1 (809) 555-0192 or 809-555-9876 on 2026-12-28 (v1.2.3.4)';
+  const matches = matcher.findMatches(text).map((m) => text.slice(m.start, m.end));
+  assert.deepEqual(matches, ['+1 (809) 555-0192', '809-555-9876']);
+});
+
+// 5. API Keys & Tokens
+test('token detector catches Stripe, GitHub, AWS, Google, JWT, and Bearer tokens', () => {
+  const matcher = detectors.createMatcher({ detectors: { tokens: true } });
+  const samples = [
+    ['sk', 'live', '51H8xDemoKeyForTestingOnly9988'].join('_'),
+    'sk_test_51H8xDemoKeyForTestingOnly9988',
+    'ghp_DemoToken1234567890abcdefghij',
+    'AKIAIOSFODNN7EXAMPLE',
+    'AIzaSyDummyKeyForTesting1234567890abcdef',
+    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U',
+    'Bearer superSecretTokenValue1234567890'
+  ];
+  for (const s of samples) {
+    const res = matcher.findMatches(`Value: ${s}`);
+    assert.equal(res.length, 1, `Expected 1 token match for ${s}`);
+    assert.equal(`Value: ${s}`.slice(res[0].start, res[0].end), s);
+  }
+});
+
+// 6. Custom keywords & remembered site texts (case-insensitive, Unicode boundaries, overlap merging)
+test('custom keywords match case-insensitively with multi-word phrases and merge overlaps', () => {
+  const matcher = detectors.createMatcher({
+    detectors: { emails: true },
+    globalKeywords: ['Jordan Vance', 'Daury'],
+    siteWords: ['ws_prod_daury_991']
+  });
+  const text = 'Owner: jordan vance | workspace ws_prod_daury_991 | hello daury | audacity is safe';
+  const matches = matcher.findMatches(text).map((m) => text.slice(m.start, m.end));
+  assert.deepEqual(matches, ['jordan vance', 'ws_prod_daury_991', 'daury']);
+});
+
+// 7. Storage merge defaults & migrations
+test('mergeWithDefaults enforces dark theme, autoBlurOnLoad, and migrates alt-hover cleanly', () => {
+  const clean = storage.mergeWithDefaults({
+    theme: 'invalid',
+    blurLevel: 'extreme',
+    peekMode: 'alt-hover',
+    globalKeywords: [' Daury ', 'daury', '', 'Acme']
+  });
+  assert.equal(clean.theme, 'dark');
+  assert.equal(clean.autoBlurOnLoad, true);
+  assert.equal(clean.blurLevel, 'medium');
+  assert.equal(clean.peekMode, 'key-select');
+  assert.equal(clean.peekKey, 'Alt');
+  assert.deepEqual(clean.shortcuts, { picker: 'Alt+Shift+D', panic: 'Alt+Shift+P' });
+  assert.deepEqual(clean.globalKeywords, ['Daury', 'Acme']);
+  assert.equal(clean.detectors.emails, true);
+  assert.equal(clean.detectors.cards, true);
+  assert.equal(clean.detectors.tokens, true);
+});
+
+// 8. Custom layout-safe shortcut helpers
+test('shortcut helpers normalize and match KeyboardEvent codes across layouts', () => {
+  assert.equal(Difuserlo.normalizeShortcut('shift + ctrl + b'), 'Ctrl+Shift+B');
+  assert.equal(Difuserlo.normalizeShortcut('f8'), 'F8');
+  assert.equal(Difuserlo.normalizeShortcut('plain'), '');
+  assert.equal(
+    Difuserlo.eventToShortcut({ ctrlKey: true, shiftKey: true, altKey: false, metaKey: false, code: 'KeyB', key: 'B' }),
+    'Ctrl+Shift+B'
+  );
+  // Spanish/macOS layout where Alt+Shift+D produces a special character in e.key, code still matches!
+  assert.equal(
+    Difuserlo.matchesShortcut(
+      { ctrlKey: false, shiftKey: true, altKey: true, metaKey: false, code: 'KeyD', key: 'Î' },
+      'Alt+Shift+D'
+    ),
+    true
+  );
+});
+
+console.log(`\nAll ${passed} unit tests passed!`);

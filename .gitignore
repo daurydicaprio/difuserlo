@@ -1,0 +1,17 @@
+# Build & package outputs
+dist/
+*.crx
+*.pem
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Logs & temp files
+*.log
+tmp/
+node_modules/

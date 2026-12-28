@@ -1,0 +1,251 @@
+/* Difuserlo — Smart Local Sensitive-Data Detectors (Pure JS, zero network calls) */
+(function (root) {
+  'use strict';
+
+  const Difuserlo = (root.Difuserlo = root.Difuserlo || {});
+
+  /**
+   * Luhn checksum validation for credit/debit card numbers (13-19 digits).
+   */
+  function isValidLuhn(digits) {
+    if (!/^\d{13,19}$/.test(digits)) return false;
+    // Reject obvious dummy sequences like all identical digits (0000000000000000)
+    if (/^(\d)\1+$/.test(digits)) return false;
+
+    let sum = 0;
+    let shouldDouble = false;
+    for (let i = digits.length - 1; i >= 0; i--) {
+      let d = digits.charCodeAt(i) - 48;
+      if (shouldDouble) {
+        d *= 2;
+        if (d > 9) d -= 9;
+      }
+      sum += d;
+      shouldDouble = !shouldDouble;
+    }
+    return sum % 10 === 0;
+  }
+
+  /**
+   * Check plausible major card IIN/BIN prefixes to reduce false positives on random 16-digit IDs.
+   */
+  function hasPlausibleCardPrefix(digits) {
+    const len = digits.length;
+    if (len < 13 || len > 19) return false;
+    // Visa (4), Mastercard (51-55, 2221-2720), Amex (34, 37), Discover (6011, 644-649, 65),
+    // Diners (300-305, 36, 38), JCB (3528-3589), UnionPay (62), Maestro (50, 56-69)
+    return /^(?:4\d{12}(?:\d{3})?(?:\d{3})?|5[1-5]\d{14}|2(?:22[1-9]|2[3-9]\d|[3-6]\d{2}|7[01]\d|720)\d{12}|3[47]\d{13}|6(?:011|5\d{2}|4[4-9]\d)\d{12}|3(?:0[0-5]|[68]\d)\d{11}|35(?:2[89]|[3-8]\d)\d{12}|62\d{14,17}|5[0678]\d{10,17})$/.test(
+      digits
+    );
+  }
+
+  function escapeRegex(str) {
+    return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  // Regex patterns (all designed to avoid catastrophic backtracking)
+  const CARD_CANDIDATE_RE = /(?<![A-Za-z0-9])(?:\d[\s-]?){13,19}(?![A-Za-z0-9])/g;
+  const MASKED_CARD_RE = /(?<![A-Za-z0-9])(?:[•*·xX]{4}[\s-]?){2,3}\d{4}(?![A-Za-z0-9])/g;
+  const EMAIL_RE = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,15}(?![A-Za-z0-9_-])/g;
+
+  // Phone numbers: international (+1 809-555-1234, +34 612 345 678) or formatted local ((809) 555-1234, 809-555-1234)
+  // Explicitly excludes ISO dates (2026-12-28) and version strings (1.2.3.4)
+  const PHONE_RE = /(?<![A-Za-z0-9._/-])(?:\+\d{1,3}[\s.-]?(?:\(\d{1,4}\)|\d{1,4})[\s.-]?\d{2,4}[\s.-]?\d{2,4}(?:[\s.-]?\d{1,4})?|\(\d{3}\)[\s.-]?\d{3}[\s.-]?\d{4}|\d{3}[\s-]\d{3}[\s-]\d{4})(?![A-Za-z0-9._/-])/g;
+
+  // API keys, cloud secrets, JWTs, Bearer tokens
+  const TOKEN_PATTERNS = [
+    // Stripe / OpenAI / Anthropic / GitHub / Google / AWS / Slack / Supabase / Twilio
+    /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{16,}\b/g,
+    /\bsk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}\b/g,
+    /\bgh[pousr]_[A-Za-z0-9]{20,}\b/g,
+    /\bgithub_pat_[A-Za-z0-9_]{22,}\b/g,
+    /\bAIza[0-9A-Za-z_-]{30,45}\b/g,
+    /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
+    /\bxox[baprs]-[0-9A-Za-z-]{10,}\b/g,
+    /\b(?:sbp|sb_secret|sb_publishable)_[A-Za-z0-9_-]{18,}\b/g,
+    // JWTs (header.payload.signature)
+    /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{10,}\b/g,
+    // Bearer token value
+    /\bBearer\s+[A-Za-z0-9._~+/=-]{20,}\b/g
+  ];
+
+  function isLikelyDate(text) {
+    return /^\d{4}[-/]\d{2}[-/]\d{2}$/.test(text.trim());
+  }
+
+  function buildKeywordRegex(terms) {
+    if (!Array.isArray(terms) || terms.length === 0) return null;
+    const cleaned = [];
+    const seen = new Set();
+    for (const raw of terms) {
+      if (typeof raw !== 'string') continue;
+      const t = raw.trim();
+      if (t.length < 2) continue;
+      const key = t.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        cleaned.push(t);
+      }
+    }
+    if (cleaned.length === 0) return null;
+    // Sort longest first so multi-word phrases win over substrings
+    cleaned.sort((a, b) => b.length - a.length);
+
+    const parts = cleaned.map((term) => {
+      const escaped = escapeRegex(term);
+      // Use soft boundaries if term starts/ends with alphanumeric so "daury" doesn't match inside "audacity",
+      // while allowing symbols like "@daury" or "$1,200" to still match cleanly.
+      const startsAlphaNum = /^[\p{L}\p{N}]/u.test(term);
+      const endsAlphaNum = /[\p{L}\p{N}]$/u.test(term);
+      const prefix = startsAlphaNum ? '(?<![\\p{L}\\p{N}])' : '';
+      const suffix = endsAlphaNum ? '(?![\\p{L}\\p{N}])' : '';
+      return `${prefix}${escaped}${suffix}`;
+    });
+
+    try {
+      return new RegExp(parts.join('|'), 'giu');
+    } catch {
+      // Fallback without lookbehind if ever needed
+      return new RegExp(cleaned.map(escapeRegex).join('|'), 'gi');
+    }
+  }
+
+  /**
+   * Build a compiled matcher from the active state and hostname.
+   */
+  function createMatcher(options) {
+    const detectors = (options && options.detectors) || {};
+    const customTerms = [];
+
+    if (Array.isArray(options && options.globalKeywords)) {
+      customTerms.push(...options.globalKeywords);
+    }
+    if (Array.isArray(options && options.siteWords)) {
+      customTerms.push(...options.siteWords);
+    }
+
+    const keywordRegex = buildKeywordRegex(customTerms);
+
+    return {
+      hasAnyRules: Boolean(
+        keywordRegex ||
+          detectors.cards ||
+          detectors.emails ||
+          detectors.phones ||
+          detectors.tokens
+      ),
+      findMatches(text) {
+        if (!text || typeof text !== 'string') return [];
+        const trimmed = text.trim();
+        if (trimmed.length < 2) return [];
+
+        const ranges = [];
+
+        // 1. Custom keywords & remembered site texts
+        if (keywordRegex) {
+          keywordRegex.lastIndex = 0;
+          let m;
+          while ((m = keywordRegex.exec(text)) !== null) {
+            if (m[0].length === 0) {
+              keywordRegex.lastIndex++;
+              continue;
+            }
+            ranges.push({ start: m.index, end: m.index + m[0].length, reason: 'keyword' });
+          }
+        }
+
+        // 2. Credit / Debit cards (Luhn + plausible BIN, plus masked card patterns)
+        if (detectors.cards) {
+          CARD_CANDIDATE_RE.lastIndex = 0;
+          let m;
+          while ((m = CARD_CANDIDATE_RE.exec(text)) !== null) {
+            const rawMatch = m[0].trim();
+            const offset = m[0].indexOf(rawMatch);
+            const digits = rawMatch.replace(/\D/g, '');
+            if (isValidLuhn(digits) && hasPlausibleCardPrefix(digits)) {
+              ranges.push({
+                start: m.index + offset,
+                end: m.index + offset + rawMatch.length,
+                reason: 'card'
+              });
+            }
+          }
+
+          MASKED_CARD_RE.lastIndex = 0;
+          while ((m = MASKED_CARD_RE.exec(text)) !== null) {
+            ranges.push({ start: m.index, end: m.index + m[0].length, reason: 'card' });
+          }
+        }
+
+        // 3. Emails
+        if (detectors.emails) {
+          EMAIL_RE.lastIndex = 0;
+          let m;
+          while ((m = EMAIL_RE.exec(text)) !== null) {
+            ranges.push({ start: m.index, end: m.index + m[0].length, reason: 'email' });
+          }
+        }
+
+        // 4. Phones
+        if (detectors.phones) {
+          PHONE_RE.lastIndex = 0;
+          let m;
+          while ((m = PHONE_RE.exec(text)) !== null) {
+            const val = m[0];
+            if (isLikelyDate(val)) continue;
+            const digits = val.replace(/\D/g, '');
+            if (digits.length >= 10 && digits.length <= 15) {
+              ranges.push({ start: m.index, end: m.index + val.length, reason: 'phone' });
+            }
+          }
+        }
+
+        // 5. API Keys & Tokens
+        if (detectors.tokens) {
+          for (const re of TOKEN_PATTERNS) {
+            re.lastIndex = 0;
+            let m;
+            while ((m = re.exec(text)) !== null) {
+              ranges.push({ start: m.index, end: m.index + m[0].length, reason: 'token' });
+            }
+          }
+        }
+
+        return mergeRanges(ranges);
+      }
+    };
+  }
+
+  /**
+   * Merge overlapping or touching match ranges so DOM wrapping never corrupts offsets.
+   */
+  function mergeRanges(ranges) {
+    if (ranges.length <= 1) return ranges;
+    ranges.sort((a, b) => a.start - b.start || b.end - a.end);
+    const merged = [ranges[0]];
+    for (let i = 1; i < ranges.length; i++) {
+      const prev = merged[merged.length - 1];
+      const curr = ranges[i];
+      if (curr.start <= prev.end) {
+        if (curr.end > prev.end) {
+          prev.end = curr.end;
+        }
+      } else {
+        merged.push(curr);
+      }
+    }
+    return merged;
+  }
+
+  Difuserlo.detectors = {
+    isValidLuhn,
+    hasPlausibleCardPrefix,
+    buildKeywordRegex,
+    createMatcher,
+    mergeRanges
+  };
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = Difuserlo.detectors;
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : window);
