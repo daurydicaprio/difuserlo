@@ -129,6 +129,59 @@ test('token detector catches DB connection strings, webhook secrets, and cloud t
   assert.equal(matcher.findMatches('Visit https://daury.dev/docs today').length, 0);
 });
 
+// 5d. Smart Physical & Postal Addresses (EN / ES / UK / CA) + zero false positives on UI copy
+test('address detector catches EN/ES street addresses, P.O. Box, and postal lines without false positives', () => {
+  const matcher = detectors.createMatcher({ detectors: { addresses: true } });
+  const samples = [
+    '742 Evergreen Terrace, Suite 4B, Springfield, IL 62704',
+    '350 5th Ave, New York, NY 10118',
+    'Av. Abraham Lincoln #452, Apto. 3B',
+    'Calle El Conde No. 214',
+    'P.O. Box 4821',
+    'Mountain View, CA 94043',
+    'SW1A 1AA',
+    'K1A 0B1'
+  ];
+  for (const s of samples) {
+    const res = matcher.findMatches(`Ship to: ${s}`);
+    assert.ok(res.length >= 1, `Expected address match for "${s}"`);
+  }
+  const safeCopy = [
+    'Open, global, secure, full-stack cloud infrastructure with transparent pricing.',
+    'Enterprise AI Infrastructure — Deploy in seconds.',
+    'Reserve AMD Helios and AMD Instinct MI455X GPUs on Vultr now.',
+    'Order #2026-8841 updated on 2026-12-28 for $48,920.50.'
+  ];
+  for (const line of safeCopy) {
+    assert.equal(matcher.findMatches(line).length, 0, `False positive on safe copy: "${line}"`);
+  }
+});
+
+// 5e. maskKeepInitial privacy helper & ReDoS performance guard
+test('maskKeepInitial preserves only the first character and masks the rest', () => {
+  assert.equal(Difuserlo.maskKeepInitial('daury'), 'd••••');
+  assert.equal(Difuserlo.maskKeepInitial('d@daurydicaprio.com'), 'd••••••••••');
+  assert.equal(Difuserlo.maskKeepInitial('a'), 'a•••');
+  assert.equal(Difuserlo.maskKeepInitial(''), '••••');
+});
+
+test('all detectors stay linear-time on pathological whitespace / long inputs (< 25ms)', () => {
+  const matcher = detectors.createMatcher({
+    detectors: { emails: true, cards: true, tokens: true, addresses: true, phones: true },
+    globalKeywords: ['Daury', 'Acme']
+  });
+  const inputs = [
+    'Calle A' + ' '.repeat(2000) + 'No 1' + ' '.repeat(2000) + '!',
+    'P.O. Box' + ' '.repeat(2000) + '!',
+    '1234 ' + 'a '.repeat(2000) + 'end',
+    '-----BEGIN RSA PRIVATE KEY-----' + 'A'.repeat(10000)
+  ];
+  const t0 = performance.now();
+  for (const s of inputs) matcher.findMatches(s);
+  const elapsed = performance.now() - t0;
+  assert.ok(elapsed < 25, `Detectors took too long on stress inputs: ${elapsed.toFixed(2)}ms`);
+});
+
 // 6. Custom keywords & remembered site texts (case-insensitive, Unicode boundaries, overlap merging)
 test('custom keywords match case-insensitively with multi-word phrases and merge overlaps', () => {
   const matcher = detectors.createMatcher({

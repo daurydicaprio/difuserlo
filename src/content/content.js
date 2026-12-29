@@ -51,8 +51,11 @@
   let scanScheduled = false;
   let isApplying = false;
 
-  const observedShadowRoots = new WeakSet();
-  const activeShadowRoots = new Set();
+  const shadowObservers = new Map(); // ShadowRoot -> MutationObserver (pruned on disconnect)
+  const shadowSheets = new WeakMap(); // ShadowRoot -> CSSStyleSheet
+  const pendingMutationRoots = new Set();
+  let lastBadgeKey = '';
+  let earlySelectorSheet = null;
 
   let peekKeyHeld = false;
 
@@ -70,6 +73,9 @@
 
   let stashedOriginalDocTitle = null;
   let lastMaskedDocTitle = null;
+  let earlySelectorStyleEl = null;
+  let syncBudgetWindowStart = 0;
+  let syncBudgetMsUsed = 0;
 
   // --- Utility Helpers ---
 
@@ -228,14 +234,24 @@
     return normalized;
   }
 
+  /**
+   * Safe structural descriptor for on-screen hover tooltips (NEVER leaks element text or input values!).
+   */
+  function getSafeStructuralLabel(el) {
+    if (!el || el.nodeType !== Node.ELEMENT_NODE) return 'element';
+    const tag = el.tagName.toLowerCase();
+    if (isStableId(el.id)) return `${tag}#${el.id}`;
+    const nameAttr = el.getAttribute('name');
+    if (nameAttr && nameAttr.length <= 32) return `${tag}[name="${nameAttr}"]`;
+    const cls = Array.from(el.classList || []).filter(isStableClassName)[0];
+    return cls ? `${tag}.${cls}` : tag;
+  }
+
   function getElementLabel(el, extractedText) {
     if (extractedText) {
       return extractedText.length > 36 ? `${extractedText.slice(0, 35)}…` : extractedText;
     }
-    const tag = el.tagName.toLowerCase();
-    if (el.id) return `${tag}#${el.id}`;
-    const cls = Array.from(el.classList || []).filter(isStableClassName)[0];
-    return cls ? `${tag}.${cls}` : tag;
+    return getSafeStructuralLabel(el);
   }
 
   // --- Shadow DOM Support ---
@@ -266,46 +282,72 @@
     `;
   }
 
-  function ensureShadowRootTracked(shadowRoot) {
-    if (!shadowRoot) return;
-    activeShadowRoots.add(shadowRoot);
+  function pruneDisconnectedShadowRoots() {
+    for (const [sr, obs] of shadowObservers.entries()) {
+      if (!sr.host || !sr.host.isConnected) {
+        try {
+          obs.disconnect();
+        } catch {
+          // Ignore
+        }
+        shadowObservers.delete(sr);
+      }
+    }
+  }
 
+  function applyShadowCss(shadowRoot, cssText) {
+    // Prefer constructable CSSStyleSheet (bypasses strict page style-src CSP in Chromium)
+    if (typeof CSSStyleSheet !== 'undefined' && Array.isArray(shadowRoot.adoptedStyleSheets)) {
+      try {
+        let sheet = shadowSheets.get(shadowRoot);
+        if (!sheet) {
+          sheet = new CSSStyleSheet();
+          shadowSheets.set(shadowRoot, sheet);
+          shadowRoot.adoptedStyleSheets = [...shadowRoot.adoptedStyleSheets, sheet];
+        }
+        sheet.replaceSync(cssText);
+        return;
+      } catch {
+        // Fall back to <style>
+      }
+    }
     let styleEl = shadowRoot.querySelector('style[data-difuserlo-shadow-style="true"]');
     if (!styleEl) {
       styleEl = document.createElement('style');
       styleEl.setAttribute('data-difuserlo-shadow-style', 'true');
       shadowRoot.appendChild(styleEl);
     }
-    styleEl.textContent = getShadowStyleText();
+    styleEl.textContent = cssText;
+  }
 
-    if (!observedShadowRoots.has(shadowRoot)) {
-      observedShadowRoots.add(shadowRoot);
+  function ensureShadowRootTracked(shadowRoot) {
+    if (!shadowRoot) return;
+    applyShadowCss(shadowRoot, getShadowStyleText());
+
+    if (!shadowObservers.has(shadowRoot)) {
       const srObserver = new MutationObserver((mutations) => {
         if (isApplying || !shouldRunBlur()) return;
         for (const m of mutations) {
           if (m.type === 'childList' && (m.addedNodes.length > 0 || m.removedNodes.length > 0)) {
-            scheduleIncrementalScan();
+            queueRootForScan(shadowRoot);
             return;
           }
           if (m.type === 'characterData') {
-            scheduleIncrementalScan();
+            queueRootForScan(shadowRoot);
             return;
           }
         }
       });
       srObserver.observe(shadowRoot, { childList: true, subtree: true, characterData: true });
+      shadowObservers.set(shadowRoot, srObserver);
     }
   }
 
   function syncAllShadowStyles() {
+    pruneDisconnectedShadowRoots();
     const css = getShadowStyleText();
-    for (const sr of activeShadowRoots) {
-      if (!sr.host || !sr.host.isConnected) {
-        activeShadowRoots.delete(sr);
-        continue;
-      }
-      const styleEl = sr.querySelector('style[data-difuserlo-shadow-style="true"]');
-      if (styleEl) styleEl.textContent = css;
+    for (const sr of shadowObservers.keys()) {
+      applyShadowCss(sr, css);
     }
   }
 
@@ -321,6 +363,82 @@
       }
     }
     return found;
+  }
+
+  /**
+   * Apply zero-specificity (:where) CSS rules for saved element selectors using constructable
+   * CSSStyleSheet (bypasses strict style-src CSP, preserves Hold-Key+Hover peek, 0ms flash!).
+   */
+  function syncEarlySelectorStyle() {
+    const rootEl = document.documentElement;
+    if (!rootEl) return;
+
+    const clearEarly = () => {
+      if (earlySelectorSheet) {
+        try {
+          earlySelectorSheet.replaceSync('');
+        } catch {
+          // Ignore
+        }
+      }
+      if (earlySelectorStyleEl) {
+        earlySelectorStyleEl.remove();
+        earlySelectorStyleEl = null;
+      }
+    };
+
+    if (!shouldRunBlur()) {
+      clearEarly();
+      return;
+    }
+
+    const safeSelectors = [];
+    for (const h of getActiveHosts()) {
+      const site = currentState.sites && currentState.sites[h];
+      if (!site || !Array.isArray(site.elements)) continue;
+      for (const rule of site.elements) {
+        if (
+          rule &&
+          typeof rule.selector === 'string' &&
+          rule.selector.trim() &&
+          !/[{};]|\/\*/.test(rule.selector)
+        ) {
+          safeSelectors.push(rule.selector.trim());
+        }
+      }
+    }
+
+    if (safeSelectors.length === 0) {
+      clearEarly();
+      return;
+    }
+
+    // :where(...) has 0 specificity so Hold-Key+Hover peek in content.css always overrides cleanly!
+    const cssText = `:where(${safeSelectors.join(', ')}):not(.difuserlo-temp-revealed) {\n  filter: blur(var(--difuserlo-blur, 11px)) !important;\n  user-select: none !important;\n}`;
+
+    if (typeof CSSStyleSheet !== 'undefined' && Array.isArray(document.adoptedStyleSheets)) {
+      try {
+        if (!earlySelectorSheet) {
+          earlySelectorSheet = new CSSStyleSheet();
+          document.adoptedStyleSheets = [...document.adoptedStyleSheets, earlySelectorSheet];
+        }
+        earlySelectorSheet.replaceSync(cssText);
+        return;
+      } catch {
+        // Fall back to <style>
+      }
+    }
+
+    if (earlySelectorStyleEl && !earlySelectorStyleEl.isConnected) {
+      earlySelectorStyleEl = null;
+    }
+    if (!earlySelectorStyleEl) {
+      earlySelectorStyleEl = document.createElement('style');
+      earlySelectorStyleEl.id = 'difuserlo-early-selectors';
+      earlySelectorStyleEl.setAttribute('data-difuserlo-ui', 'true');
+      (document.head || rootEl).appendChild(earlySelectorStyleEl);
+    }
+    earlySelectorStyleEl.textContent = cssText;
   }
 
   // --- Core Styling & Teardown ---
@@ -342,6 +460,7 @@
     );
     rootEl.classList.toggle('difuserlo-blur-images', Boolean(shouldRunBlur() && anyBlurImages));
 
+    syncEarlySelectorStyle();
     syncAllShadowStyles();
   }
 
@@ -369,6 +488,10 @@
         opt.textContent = opt.getAttribute('data-difuserlo-orig-text') || '';
         opt.removeAttribute('data-difuserlo-orig-text');
       }
+      if (opt.hasAttribute('data-difuserlo-synth-val')) {
+        opt.removeAttribute('value');
+        opt.removeAttribute('data-difuserlo-synth-val');
+      }
       if (opt.hasAttribute('data-difuserlo-orig-label')) {
         opt.setAttribute('label', opt.getAttribute('data-difuserlo-orig-label') || '');
         opt.removeAttribute('data-difuserlo-orig-label');
@@ -388,6 +511,11 @@
         : opt.textContent || '';
       const maskedText = maskSensitiveString(origText);
       if (maskedText !== null) {
+        // Preserve implicit value on <option> elements lacking an explicit value="" attribute
+        if (!opt.hasAttribute('value')) {
+          opt.setAttribute('value', origText);
+          opt.setAttribute('data-difuserlo-synth-val', '1');
+        }
         if (!opt.hasAttribute('data-difuserlo-orig-text')) {
           opt.setAttribute('data-difuserlo-orig-text', origText);
         }
@@ -397,6 +525,10 @@
       } else if (opt.hasAttribute('data-difuserlo-orig-text')) {
         opt.textContent = origText;
         opt.removeAttribute('data-difuserlo-orig-text');
+        if (opt.hasAttribute('data-difuserlo-synth-val')) {
+          opt.removeAttribute('value');
+          opt.removeAttribute('data-difuserlo-synth-val');
+        }
       }
 
       if (opt.hasAttribute('label') || opt.hasAttribute('data-difuserlo-orig-label')) {
@@ -508,10 +640,9 @@
 
   function clearAllBlurs() {
     clearBlursInScope(document);
-    for (const sr of activeShadowRoots) {
-      if (sr.host && sr.host.isConnected) {
-        clearBlursInScope(sr);
-      }
+    pruneDisconnectedShadowRoots();
+    for (const sr of shadowObservers.keys()) {
+      clearBlursInScope(sr);
     }
   }
 
@@ -541,6 +672,22 @@
 
   // --- DOM Scanning & Blurring ---
 
+  function queryIncludingSelf(rootNode, selector) {
+    const list = safeQueryAll(selector, rootNode);
+    if (
+      rootNode &&
+      rootNode.nodeType === Node.ELEMENT_NODE &&
+      typeof rootNode.matches === 'function'
+    ) {
+      try {
+        if (rootNode.matches(selector)) list.unshift(rootNode);
+      } catch {
+        // Ignore invalid selector
+      }
+    }
+    return list;
+  }
+
   function applySelectorRulesInScope(scope) {
     const hosts = getActiveHosts();
     for (const h of hosts) {
@@ -549,7 +696,7 @@
 
       for (const rule of site.elements) {
         if (!rule.selector) continue;
-        const matches = safeQueryAll(rule.selector, scope);
+        const matches = queryIncludingSelf(scope, rule.selector);
         for (const el of matches) {
           if (isDifuserloUI(el)) continue;
           el.classList.add('difuserlo-blurred-el');
@@ -564,7 +711,8 @@
     if (!rootNode || typeof rootNode.querySelectorAll !== 'function') return;
 
     // 1. Standard inputs, textarea, and button/submit inputs with sensitive values
-    const inputs = rootNode.querySelectorAll(
+    const inputs = queryIncludingSelf(
+      rootNode,
       'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]), textarea'
     );
 
@@ -574,7 +722,12 @@
 
       const val = input.value || '';
       const placeholder = input.placeholder || '';
+      const isAddrField =
+        Boolean(currentState.detectors && currentState.detectors.addresses) &&
+        val.trim().length >= 3 &&
+        Difuserlo.detectors.isAddressInputElement(input);
       const hasMatch =
+        isAddrField ||
         (val && compiledMatcher.findMatches(val).length > 0) ||
         (placeholder && compiledMatcher.findMatches(placeholder).length > 0);
 
@@ -591,7 +744,7 @@
     //    - Mask every sensitive <option>'s visible text (keeps option.value intact!) so even the OS-native
     //      expanded dropdown popup NEVER exposes emails/cards/tokens!
     //    - Blur the closed <select> box when its currently selected option is sensitive.
-    const selects = rootNode.querySelectorAll('select');
+    const selects = queryIncludingSelf(rootNode, 'select');
     for (const sel of selects) {
       if (isDifuserloUI(sel)) continue;
 
@@ -622,7 +775,7 @@
     }
 
     // 2b. <datalist> options (native browser autocomplete popup ignores CSS blur too)
-    for (const opt of rootNode.querySelectorAll('datalist option')) {
+    for (const opt of queryIncludingSelf(rootNode, 'datalist option')) {
       if (isDifuserloUI(opt)) continue;
       const origVal = opt.hasAttribute('data-difuserlo-orig-val')
         ? opt.getAttribute('data-difuserlo-orig-val')
@@ -648,10 +801,24 @@
           opt.textContent = maskedText;
         }
       }
+      if (opt.hasAttribute('label') || opt.hasAttribute('data-difuserlo-orig-label')) {
+        const origLabel = opt.hasAttribute('data-difuserlo-orig-label')
+          ? opt.getAttribute('data-difuserlo-orig-label')
+          : opt.getAttribute('label') || '';
+        const maskedLabel = maskSensitiveString(origLabel);
+        if (maskedLabel !== null) {
+          if (!opt.hasAttribute('data-difuserlo-orig-label')) {
+            opt.setAttribute('data-difuserlo-orig-label', origLabel);
+          }
+          if (opt.getAttribute('label') !== maskedLabel) {
+            opt.setAttribute('label', maskedLabel);
+          }
+        }
+      }
     }
 
     // 3. Compact contenteditable fields (e.g. Gmail recipient chips) when not being edited
-    const editables = rootNode.querySelectorAll('[contenteditable="true"], [contenteditable=""]');
+    const editables = queryIncludingSelf(rootNode, '[contenteditable="true"], [contenteditable=""]');
     for (const ed of editables) {
       if (isDifuserloUI(ed)) continue;
       if (ed.hasAttribute('data-difuserlo-rule-id')) continue;
@@ -668,27 +835,20 @@
     }
   }
 
-  /**
-   * Scan special DOM surfaces that TreeWalker skips or cannot match in a single text node:
-   * - mailto: / tel: links
-   * - SVG <text> / <tspan> dashboard labels
-   * - Sensitive strings split across multiple inline <span>s (e.g. <span>4532</span> <span>1488</span> ...)
-   * - Native HTML title="..." tooltips that would leak unblurred text on hover
-   */
-  function scanSpecialSurfaces(rootNode) {
+  function scanPreTextSurfaces(rootNode) {
     if (!compiledMatcher || !compiledMatcher.hasAnyRules) return;
     if (!rootNode || typeof rootNode.querySelectorAll !== 'function') return;
 
     // 1. mailto: & tel: links
     if (currentState.detectors && currentState.detectors.emails) {
-      for (const a of rootNode.querySelectorAll('a[href^="mailto:" i]')) {
+      for (const a of queryIncludingSelf(rootNode, 'a[href^="mailto:" i]')) {
         if (isDifuserloUI(a) || a.closest('.difuserlo-blurred-el')) continue;
         a.classList.add('difuserlo-blurred-el');
         a.setAttribute('data-difuserlo-auto', 'mailto');
       }
     }
     if (currentState.detectors && currentState.detectors.phones) {
-      for (const a of rootNode.querySelectorAll('a[href^="tel:" i]')) {
+      for (const a of queryIncludingSelf(rootNode, 'a[href^="tel:" i]')) {
         if (isDifuserloUI(a) || a.closest('.difuserlo-blurred-el')) continue;
         a.classList.add('difuserlo-blurred-el');
         a.setAttribute('data-difuserlo-auto', 'tel');
@@ -696,7 +856,7 @@
     }
 
     // 2. SVG <text> and <tspan> elements
-    for (const svgText of rootNode.querySelectorAll('svg text, svg tspan')) {
+    for (const svgText of queryIncludingSelf(rootNode, 'svg text, svg tspan')) {
       if (isDifuserloUI(svgText) || svgText.closest('.difuserlo-blurred-el')) continue;
       const txt = (svgText.textContent || '').trim();
       if (txt.length >= 3 && compiledMatcher.findMatches(txt).length > 0) {
@@ -705,45 +865,42 @@
       }
     }
 
-    // 3. Split-span sensitive values (innermost-first so only the tightest split container blurs!)
-    const candidates = rootNode.querySelectorAll(COMPACT_CONTAINER_SELECTOR);
-    for (let i = candidates.length - 1; i >= 0; i--) {
-      const el = candidates[i];
-      if (isDifuserloUI(el)) continue;
-      if (el.classList.contains('difuserlo-blurred-el') || el.closest('.difuserlo-blurred-el')) continue;
-      if (el.children.length < 2 || el.children.length > 8) continue;
-      if (el.querySelector('input, select, textarea, table, form, section, article, main, nav')) continue;
-      if (el.querySelector('.difuserlo-blurred-el, .difuserlo-blur-token')) continue;
-
-      const combined = (el.textContent || '').replace(/\s+/g, ' ').trim();
-      if (combined.length < 6 || combined.length > 100) continue;
-
-      const matches = compiledMatcher.findMatches(combined);
-      if (matches.length === 0) continue;
-
-      // Only blur the container if no single child text node alone matched (meaning it truly spans children)
-      let anyChildMatchedAlone = false;
-      for (const child of el.childNodes) {
-        const cText = (child.textContent || '').trim();
-        if (cText.length >= 2 && compiledMatcher.findMatches(cText).length > 0) {
-          anyChildMatchedAlone = true;
-          break;
-        }
-      }
-      if (!anyChildMatchedAlone) {
-        el.classList.add('difuserlo-blurred-el');
-        el.setAttribute('data-difuserlo-auto', 'split-match');
-      }
-    }
-
-    // 4. Native HTML title="..." hover tooltips that contain sensitive data
-    for (const titled of rootNode.querySelectorAll('[title]')) {
+    // 3. Native HTML title="..." hover tooltips that contain sensitive data
+    for (const titled of queryIncludingSelf(rootNode, '[title]')) {
       if (isDifuserloUI(titled)) continue;
       const titleVal = titled.getAttribute('title') || '';
       if (!titleVal || titleVal.length < 3) continue;
       if (compiledMatcher.findMatches(titleVal).length > 0) {
         titled.setAttribute('data-difuserlo-orig-title', titleVal);
         titled.removeAttribute('title');
+      }
+    }
+  }
+
+  /**
+   * Runs AFTER scanTextNodes so already-blurred single-node tokens are skipped in O(1).
+   * Catches sensitive values split across sibling inline elements (e.g. <span>4532</span> <span>1488</span> ...).
+   */
+  function scanSplitContainers(rootNode) {
+    if (!compiledMatcher || !compiledMatcher.hasAnyRules) return;
+    if (!rootNode || typeof rootNode.querySelectorAll !== 'function') return;
+
+    const candidates = queryIncludingSelf(rootNode, COMPACT_CONTAINER_SELECTOR);
+    for (let i = candidates.length - 1; i >= 0; i--) {
+      const el = candidates[i];
+      // O(1) structural guard first — discards ~85% of elements without ancestor walks or regexes!
+      if (el.childElementCount < 2 || el.childElementCount > 8) continue;
+      if (el.classList.contains('difuserlo-blurred-el')) continue;
+      if (isDifuserloUI(el) || el.closest('.difuserlo-blurred-el')) continue;
+      if (el.querySelector('.difuserlo-blurred-el, .difuserlo-blur-token')) continue;
+      if (el.querySelector('input, select, textarea, table, form, section, article, main, nav')) continue;
+
+      const combined = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (combined.length < 6 || combined.length > 100) continue;
+
+      if (compiledMatcher.findMatches(combined).length > 0) {
+        el.classList.add('difuserlo-blurred-el');
+        el.setAttribute('data-difuserlo-auto', 'split-match');
       }
     }
   }
@@ -821,23 +978,28 @@
   function scanScope(scope) {
     applySelectorRulesInScope(scope);
     scanInputs(scope);
-    scanSpecialSurfaces(scope);
+    scanPreTextSurfaces(scope);
     scanTextNodes(scope);
+    scanSplitContainers(scope);
   }
 
   function countBlurredItems() {
+    pruneDisconnectedShadowRoots();
     let total =
       document.querySelectorAll('.difuserlo-blurred-el, span.difuserlo-blur-token').length;
-    for (const sr of activeShadowRoots) {
-      if (sr.host && sr.host.isConnected) {
-        total += sr.querySelectorAll('.difuserlo-blurred-el, span.difuserlo-blur-token').length;
-      }
+    for (const sr of shadowObservers.keys()) {
+      total += sr.querySelectorAll('.difuserlo-blurred-el, span.difuserlo-blur-token').length;
     }
     return total;
   }
 
-  function reportBadgeStatus() {
+  function reportBadgeStatus(force) {
     if (!IS_TOP_FRAME) return;
+    const paused = isPausedOnCurrentSite();
+    const blurCount = shouldRunBlur() ? countBlurredItems() : 0;
+    const key = `${panicActive ? 1 : 0}|${pickerActive ? 1 : 0}|${paused ? 1 : 0}|${blurCount}`;
+    if (!force && key === lastBadgeKey) return;
+    lastBadgeKey = key;
     try {
       chrome.runtime
         .sendMessage({
@@ -845,8 +1007,8 @@
           info: {
             panicActive,
             pickerActive,
-            paused: isPausedOnCurrentSite(),
-            blurCount: shouldRunBlur() ? countBlurredItems() : 0
+            paused,
+            blurCount
           }
         })
         .catch(() => {});
@@ -885,29 +1047,74 @@
     }
   }
 
+  function flushPendingRoots(roots) {
+    if (isApplying || !shouldRunBlur() || !document.body) return;
+    isApplying = true;
+    try {
+      syncDocumentTitleMask();
+
+      // Collapse nested descendants so we never scan the same subtree twice
+      const filtered = roots.filter((node) => {
+        if (!node) return false;
+        if (node !== document.body && node.nodeType === Node.ELEMENT_NODE && !node.isConnected) {
+          return false;
+        }
+        for (const other of roots) {
+          if (other !== node && other && typeof other.contains === 'function' && other.contains(node)) {
+            return false;
+          }
+        }
+        return true;
+      });
+
+      for (const rootTarget of filtered) {
+        scanScope(rootTarget);
+        const shadows = collectShadowRoots(rootTarget);
+        for (const sr of shadows) {
+          scanScope(sr);
+        }
+      }
+      pruneDisconnectedShadowRoots();
+      reportBadgeStatus();
+    } finally {
+      isApplying = false;
+    }
+  }
+
+  function queueRootForScan(node) {
+    if (!node || !shouldRunBlur()) return;
+    const el =
+      node.nodeType === Node.ELEMENT_NODE || node.nodeType === Node.DOCUMENT_FRAGMENT_NODE
+        ? node
+        : node.parentElement;
+    if (!el || isDifuserloUI(el)) return;
+    if (pendingMutationRoots.size >= 40) {
+      pendingMutationRoots.clear();
+      if (document.body) pendingMutationRoots.add(document.body);
+    } else {
+      pendingMutationRoots.add(el);
+    }
+    scheduleIncrementalScan();
+  }
+
   function scheduleIncrementalScan() {
     if (scanScheduled || !shouldRunBlur()) return;
     scanScheduled = true;
     const run = () => {
       scanScheduled = false;
-      if (isApplying || !shouldRunBlur() || !document.body) return;
-      isApplying = true;
-      try {
-        syncDocumentTitleMask();
-        scanScope(document.body);
-        const shadows = collectShadowRoots(document.body);
-        for (const sr of shadows) {
-          scanScope(sr);
-        }
-        reportBadgeStatus();
-      } finally {
-        isApplying = false;
-      }
+      const batch =
+        pendingMutationRoots.size > 0
+          ? Array.from(pendingMutationRoots)
+          : document.body
+          ? [document.body]
+          : [];
+      pendingMutationRoots.clear();
+      if (batch.length > 0) flushPendingRoots(batch);
     };
     if (typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(() => setTimeout(run, 80));
+      requestAnimationFrame(run);
     } else {
-      setTimeout(run, 80);
+      setTimeout(run, 16);
     }
   }
 
@@ -915,8 +1122,9 @@
     if (observer || !document.documentElement) return;
     observer = new MutationObserver((mutations) => {
       if (isApplying || !shouldRunBlur()) return;
-      let needsDomScan = false;
       let titleChanged = false;
+      const syncBatch = [];
+
       for (const m of mutations) {
         if (isDifuserloUI(m.target)) continue;
         if (
@@ -926,14 +1134,25 @@
           titleChanged = true;
           continue;
         }
-        if (m.type === 'childList' && (m.addedNodes.length > 0 || m.removedNodes.length > 0)) {
-          needsDomScan = true;
-        } else if (m.type === 'characterData') {
-          needsDomScan = true;
+        if (m.type === 'childList') {
+          if (m.addedNodes.length > 0) {
+            if (m.target === document.body && m.addedNodes.length <= 16) {
+              // Avoid full-page scan when React/Radix/Gmail mounts a portal directly on <body>
+              for (const added of m.addedNodes) {
+                if (added.nodeType === Node.ELEMENT_NODE && !isDifuserloUI(added)) {
+                  syncBatch.push(added);
+                }
+              }
+            } else if (m.target) {
+              syncBatch.push(m.target);
+            }
+          }
+        } else if (m.type === 'characterData' && m.target && m.target.parentElement) {
+          syncBatch.push(m.target.parentElement);
         }
       }
+
       if (titleChanged) {
-        // Mask <title> synchronously (works in 0ms even in background tabs where rAF is throttled!)
         isApplying = true;
         try {
           syncDocumentTitleMask();
@@ -941,8 +1160,28 @@
           isApplying = false;
         }
       }
-      if (needsDomScan) {
-        scheduleIncrementalScan();
+
+      if (syncBatch.length === 0) return;
+
+      // Zero-flash optimization: MutationObserver runs as a microtask BEFORE browser paint!
+      // If our matcher is ready and we're within an 8ms sync budget per 60ms window, blur
+      // newly streamed / SPA-rendered nodes BEFORE their very first frame is painted!
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      if (now - syncBudgetWindowStart > 60) {
+        syncBudgetWindowStart = now;
+        syncBudgetMsUsed = 0;
+      }
+
+      if (compiledMatcher && document.body && syncBatch.length <= 24 && syncBudgetMsUsed < 8) {
+        const unique = Array.from(new Set(syncBatch));
+        const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        flushPendingRoots(unique);
+        const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        syncBudgetMsUsed += Math.max(0.5, t1 - t0);
+      } else {
+        for (const node of syncBatch) {
+          queueRootForScan(node);
+        }
       }
     });
 
@@ -1083,7 +1322,7 @@
     (e) => {
       if (!shouldRunBlur() || isDifuserloUI(e.target)) return;
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
-        scheduleIncrementalScan();
+        queueRootForScan(e.target.parentElement || e.target);
       }
     },
     true
@@ -1099,7 +1338,7 @@
           e.target.tagName === 'INPUT' ||
           e.target.tagName === 'TEXTAREA')
       ) {
-        scheduleIncrementalScan();
+        queueRootForScan(e.target.parentElement || e.target);
       }
     },
     true
@@ -1109,7 +1348,23 @@
     'toggle',
     (e) => {
       if (!shouldRunBlur() || isDifuserloUI(e.target)) return;
-      scheduleIncrementalScan();
+      queueRootForScan(e.target);
+    },
+    true
+  );
+
+  // Instant Chrome/Helium autofill hook (fires at 0ms when browser autofills an input!)
+  document.addEventListener(
+    'animationstart',
+    (e) => {
+      if (e.animationName !== 'difuserlo-autofill-start') return;
+      if (!shouldRunBlur() || !compiledMatcher || !e.target) return;
+      isApplying = true;
+      try {
+        scanInputs(e.target.parentElement || document.body);
+      } finally {
+        isApplying = false;
+      }
     },
     true
   );
@@ -1266,9 +1521,14 @@
     }
 
     if (tagEl) {
-      const preview = extractMeaningfulText(target);
-      const actionLabel = alreadyBlurred ? 'Unblur: ' : 'Blur: ';
-      tagEl.textContent = `${actionLabel}${getElementLabel(target, preview)}`;
+      // PRIVACY: NEVER show raw element text or input values in the floating picker tooltip!
+      const isAnyBlurred = Boolean(
+        target.classList.contains('difuserlo-blurred-el') ||
+          target.classList.contains('difuserlo-blur-token') ||
+          target.closest('.difuserlo-blurred-el')
+      );
+      const actionLabel = alreadyBlurred ? 'Unblur: ' : isAnyBlurred ? 'Blurred: ' : 'Blur: ';
+      tagEl.textContent = `${actionLabel}${getSafeStructuralLabel(target)}`;
       tagEl.style.display = 'block';
       const topPos = rect.top > 32 ? rect.top - 28 : rect.bottom + 6;
       tagEl.style.top = `${Math.min(window.innerHeight - 30, Math.max(6, topPos))}px`;
@@ -1348,8 +1608,9 @@
 
     applyAll();
 
+    const safeMasked = Difuserlo.maskKeepInitial(extractedText || label);
     const toastMsg = rememberText
-      ? `Blurred & remembered "${label}" on ${saveHost}`
+      ? `Blurred & remembered "${safeMasked}" on ${saveHost}`
       : `Blurred element on ${saveHost}`;
 
     notifyToast(toastMsg, saveHost, ruleId);
@@ -1455,13 +1716,21 @@
   }
 
   async function loadAndApply() {
-    await resolveTopHost();
     try {
       currentState = await Difuserlo.storage.getState();
     } catch {
       currentState = Difuserlo.cloneDefaultState();
     }
     applyAll();
+
+    // For iframes (e.g. ogs.google.com), resolve parent tab host in parallel without blocking initial blur!
+    if (!IS_TOP_FRAME) {
+      const prevTop = topHost;
+      await resolveTopHost();
+      if (topHost && topHost !== prevTop) {
+        applyAll();
+      }
+    }
   }
 
   if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
@@ -1516,12 +1785,6 @@
           sendResponse({ ok: true });
           return false;
 
-        case 'DIFUSERLO_TOGGLE_PICKER':
-          if (pickerActive) stopPicker();
-          else startPicker();
-          sendResponse({ ok: true, pickerActive });
-          return false;
-
         case 'DIFUSERLO_START_PICKER':
           startPicker();
           sendResponse({ ok: true, pickerActive });
@@ -1543,27 +1806,45 @@
     });
   }
 
-  // Boot immediately (document_start across top frame & all iframes!)
+  // Zero-Flash Boot: load state, inject early selector CSS, and build compiledMatcher IMMEDIATELY
+  // at document_start — NEVER wait 2-3s for DOMContentLoaded!
   startObserver();
+  initialReadyPromise = loadAndApply();
+
   if (document.readyState === 'loading') {
-    initialReadyPromise = new Promise((resolve) => {
-      document.addEventListener(
-        'DOMContentLoaded',
-        () => {
-          loadAndApply().finally(resolve);
-        },
-        { once: true }
-      );
-    });
-    Difuserlo.storage
-      .getState()
-      .then((st) => {
-        currentState = st;
-        applyDocumentSettings();
-      })
-      .catch(() => {});
-  } else {
-    initialReadyPromise = loadAndApply();
+    document.addEventListener(
+      'DOMContentLoaded',
+      () => {
+        // Lightweight pass once HTML finishes streaming (catches any nodes parsed before storage resolved)
+        if (shouldRunBlur() && compiledMatcher && document.body) {
+          flushPendingRoots([document.body]);
+        } else {
+          loadAndApply();
+        }
+        // Two cheap input/select-only passes for password managers that silently set .value post-load
+        setTimeout(() => {
+          if (shouldRunBlur() && compiledMatcher && document.body) {
+            isApplying = true;
+            try {
+              scanInputs(document.body);
+            } finally {
+              isApplying = false;
+            }
+          }
+        }, 200);
+        setTimeout(() => {
+          if (shouldRunBlur() && compiledMatcher && document.body) {
+            isApplying = true;
+            try {
+              scanInputs(document.body);
+            } finally {
+              isApplying = false;
+            }
+          }
+        }, 800);
+      },
+      { once: true }
+    );
   }
 
   // Public handle for idempotency & automated tests

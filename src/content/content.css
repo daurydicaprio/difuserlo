@@ -4,6 +4,17 @@
   --difuserlo-blur: 11px;
 }
 
+/* Instant Chrome/Helium autofill detection hook (fires animationstart at 0ms when autofilled) */
+@keyframes difuserlo-autofill-start {
+  from { opacity: 0.999; }
+  to { opacity: 1; }
+}
+
+input:-webkit-autofill {
+  animation-name: difuserlo-autofill-start;
+  animation-duration: 0.001s;
+}
+
 /* Blurred Elements & Inline Sensitive Text Tokens */
 .difuserlo-blurred-el,
 .difuserlo-blur-token {

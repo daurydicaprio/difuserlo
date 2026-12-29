@@ -102,33 +102,36 @@
       <section class="hero-actions" aria-label="Primary actions">
         <button type="button" class="hero-btn hero-primary" id="pick-btn">
           <div class="hero-top">
-            <span class="hero-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="7"></circle>
-                <path d="M12 2v3M12 19v3M2 12h3M19 12h3"></path>
-                <circle cx="12" cy="12" r="1.6" fill="currentColor"></circle>
-              </svg>
+            <span class="hero-title-wrap">
+              <span class="hero-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="7"></circle>
+                  <path d="M12 2v3M12 19v3M2 12h3M19 12h3"></path>
+                  <circle cx="12" cy="12" r="1.6" fill="currentColor"></circle>
+                </svg>
+              </span>
+              <span class="hero-title">Pick Element</span>
             </span>
-            <span class="hero-title">Pick Element</span>
           </div>
           <div class="hero-bottom">
-            <span class="hero-desc">Click any field or menu</span>
             <kbd class="kbd-chip" id="pick-shortcut-label">Alt+Shift+D</kbd>
           </div>
         </button>
 
         <button type="button" class="hero-btn hero-panic" id="panic-btn" aria-pressed="false">
           <div class="hero-top">
-            <span class="hero-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-                <path d="M12 8v4M12 16h.01"></path>
-              </svg>
+            <span class="hero-title-wrap">
+              <span class="hero-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                  <path d="M12 8v4M12 16h.01"></path>
+                </svg>
+              </span>
+              <span class="hero-title" id="panic-btn-label">Panic Curtain</span>
             </span>
-            <span class="hero-title" id="panic-btn-label">Panic Curtain</span>
           </div>
           <div class="hero-bottom">
-            <span class="hero-desc" id="panic-btn-desc">Hide entire screen</span>
+            <span class="hero-desc hidden" id="panic-btn-desc">Hide entire screen</span>
             <kbd class="kbd-chip" id="panic-shortcut-label">Alt+Shift+P</kbd>
           </div>
         </button>

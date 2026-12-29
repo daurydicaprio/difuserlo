@@ -303,13 +303,18 @@
           </details>
 
           <div class="chips-toolbar" id="keywords-toolbar" hidden>
-            <span class="toolbar-label">Active keywords</span>
-            <div class="inline-confirm-wrap">
-              <button type="button" class="btn-text-danger" id="clear-keywords-btn">Clear all</button>
-              <div class="inline-confirm" id="clear-keywords-confirm" hidden>
-                <span class="confirm-prompt">Remove all?</span>
-                <button type="button" class="btn btn-danger btn-sm" id="clear-keywords-yes">Confirm</button>
-                <button type="button" class="btn btn-ghost btn-sm" id="clear-keywords-no">Cancel</button>
+            <span class="toolbar-label">Active keywords (masked by default)</span>
+            <div class="toolbar-actions">
+              <button type="button" class="btn btn-ghost btn-sm" id="toggle-all-keywords-btn" aria-pressed="false">
+                Show all
+              </button>
+              <div class="inline-confirm-wrap">
+                <button type="button" class="btn-text-danger" id="clear-keywords-btn">Clear all</button>
+                <div class="inline-confirm" id="clear-keywords-confirm" hidden>
+                  <span class="confirm-prompt">Remove all?</span>
+                  <button type="button" class="btn btn-danger btn-sm" id="clear-keywords-yes">Confirm</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="clear-keywords-no">Cancel</button>
+                </div>
               </div>
             </div>
           </div>

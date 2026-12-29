@@ -18,26 +18,41 @@ const MENU_GLOBAL_ID = 'difuserlo-blur-global';
 /**
  * Create/refresh context menus for blurring selected text.
  */
-function setupContextMenus() {
-  chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create({
+async function setupContextMenus() {
+  try {
+    await chrome.contextMenus.removeAll();
+  } catch {
+    // Ignore
+  }
+  const ignoreErr = () => {
+    void chrome.runtime.lastError;
+  };
+  chrome.contextMenus.create(
+    {
       id: MENU_PARENT_ID,
       title: 'Blur with Difuserlo',
       contexts: ['selection']
-    });
-    chrome.contextMenus.create({
+    },
+    ignoreErr
+  );
+  chrome.contextMenus.create(
+    {
       id: MENU_SITE_ID,
       parentId: MENU_PARENT_ID,
       title: 'Remember on this site',
       contexts: ['selection']
-    });
-    chrome.contextMenus.create({
+    },
+    ignoreErr
+  );
+  chrome.contextMenus.create(
+    {
       id: MENU_GLOBAL_ID,
       parentId: MENU_PARENT_ID,
       title: 'Remember globally (all sites)',
       contexts: ['selection']
-    });
-  });
+    },
+    ignoreErr
+  );
 }
 
 /**
@@ -154,11 +169,11 @@ async function updateTabBadge(tabId, info) {
 
 chrome.runtime.onInstalled.addListener(async () => {
   await Difuserlo.storage.getState();
-  setupContextMenus();
+  await setupContextMenus();
 });
 
 chrome.runtime.onStartup.addListener(async () => {
-  setupContextMenus();
+  await setupContextMenus();
 });
 
 // --- Context Menu Handler ---
@@ -182,15 +197,15 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 
   const injected = await ensureInjected(tab.id);
   if (injected.ok) {
-    sendToTabFrames(tab.id, { type: 'DIFUSERLO_REAPPLY' }, false);
-    sendToTabFrames(
+    const maskedPreview = Difuserlo.maskKeepInitial(text);
+    await sendToTabFrames(
       tab.id,
       {
         type: 'DIFUSERLO_TOAST',
         message:
           info.menuItemId === MENU_GLOBAL_ID
-            ? `Blurred globally: "${truncate(text, 28)}"`
-            : `Blurred on ${topHost || host}: "${truncate(text, 28)}"`
+            ? `Blurred globally: "${maskedPreview}"`
+            : `Blurred on ${topHost || host}: "${maskedPreview}"`
       },
       true
     );
@@ -310,7 +325,3 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   return true;
 });
-
-function truncate(str, max) {
-  return str.length > max ? `${str.slice(0, max - 1)}…` : str;
-}

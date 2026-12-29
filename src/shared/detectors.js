@@ -90,6 +90,57 @@
     /(?<![A-Za-z0-9])(?:[0-9A-F]{4}\s){9}[0-9A-F]{4}(?![A-Za-z0-9])/g
   ];
 
+  // Valid US state & territory codes for high-precision "City, ST 12345" postal line detection
+  const US_STATE_CODES =
+    'AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|PR|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY';
+
+  // Smart multi-language physical / postal address patterns (English + Spanish / LATAM / UK / CA)
+  // Linear/bounded whitespace quantifiers to prevent ReDoS backtracking and avoid false positives on UI copy.
+  const ADDRESS_PATTERNS = [
+    // 1. English street addresses: "742 Evergreen Terrace", "350 5th Ave, Suite 4200, New York, NY 10118"
+    new RegExp(
+      `(?<![A-Za-z0-9])\\d{1,6}[A-Za-z]?[ \\t]{1,3}(?:(?:N|S|E|W|NE|NW|SE|SW)\\.?[ \\t]{1,2})?(?:[A-Za-z0-9'’.\\-]+[ \\t]{1,2}){1,4}(?:Street|St\\.?|Avenue|Ave\\.?|Boulevard|Blvd\\.?|Road|Rd\\.?|Drive|Dr\\.?|Lane|Ln\\.?|Court|Ct\\.?|Place|Pl\\.?|Way|Parkway|Pkwy\\.?|Circle|Cir\\.?|Terrace|Ter\\.?|Highway|Hwy\\.?|Trail|Trl\\.?|Square|Sq\\.?|Alley|Aly\\.?|Loop|Plaza)(?:(?:,[ \\t]{0,2}|[ \\t]{1,2})(?:Apt|Apartment|Suite|Ste|Unit|Floor|Fl|Bldg|Room|Rm|#)\\.?[ \\t]{0,2}[A-Za-z0-9\\-]+)?(?:,[ \\t]{0,3}[A-Za-z][A-Za-z. \\t]{1,27},[ \\t]{0,3}(?:${US_STATE_CODES})[ \\t]{1,2}\\d{5}(?:-\\d{4})?)?(?![A-Za-z0-9])`,
+      'gi'
+    ),
+    // 2. P.O. Box / Apartado Postal
+    /(?<![A-Za-z0-9])(?:P\.?[ \t]{0,2}O\.?[ \t]{0,2}Box|Apartado[ \t]{1,3}Postal|Apdo\.?)[ \t]{0,3}(?:#[ \t]{0,2})?\d{1,8}(?![A-Za-z0-9])/gi,
+    // 3. Spanish / LATAM street & residential addresses:
+    //    "Av. Abraham Lincoln #452, Apto. 3B", "Calle El Conde No. 214", "C/ Gran Vía 28, Piso 4"
+    /(?<![A-Za-z0-9À-ÿ])(?:Calle|C\/|Avenida|Av(?:da?)?\.?|Bulevar|Blvd\.?|Carretera|Carr\.?|Autopista|Calzada|Paseo|Prolongaci[oó]n|Prol\.?|Pasaje|Residencial|Res\.?|Urbanizaci[oó]n|Urb\.?|Ensanche|Ens\.?)[ \t]{1,3}[A-Za-zÀ-ÿ0-9'’.\-]+(?:[ \t]{1,3}[A-Za-zÀ-ÿ0-9'’.\-]+){0,4}(?:(?:,[ \t]{0,3}|[ \t]{1,3})(?:(?:No\.?|N[uú]m\.?|N°|#|Km\.?|Edif(?:icio)?\.?|Torre|Bloque|Manzana|Mz\.?|Apto\.?|Apt\.?|Piso|Local|Suite|Casa)[ \t]{0,2}[A-Za-z0-9\-]+|\d{1,5}[A-Za-z]?)){1,3}(?![A-Za-z0-9À-ÿ])/gi,
+    // 4. US "City, ST 12345" or "City, ST 12345-6789" postal line
+    new RegExp(
+      `(?<![A-Za-z0-9])[A-Z][A-Za-z.\\-]+(?:[ \\t]{1,2}[A-Z][A-Za-z.\\-]+){0,2},[ \\t]{0,3}(?:${US_STATE_CODES})[ \\t]{1,2}\\d{5}(?:-\\d{4})?(?![A-Za-z0-9])`,
+      'g'
+    ),
+    // 5. UK Postcode (e.g. "SW1A 1AA", "NW1 6XE", "EC1A 1BB")
+    /(?<![A-Za-z0-9])(?:GIR[ \t]?0AA|[A-PR-UWYZ](?:\d{1,2}|[A-HK-Y]\d{1,2}|\d[A-HJKPS-UW]|[A-HK-Y]\d[ABEHMNPRV-Y])[ \t]{1,2}\d[ABD-HJLNP-UW-Z]{2})(?![A-Za-z0-9])/g,
+    // 6. Canadian Postal Code (e.g. "K1A 0B1", "M5V 3L9")
+    /(?<![A-Za-z0-9])[ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z][ \t]\d[ABCEGHJ-NPRSTV-Z]\d(?![A-Za-z0-9])/g
+  ];
+
+  // Sensitive billing/address input metadata keywords (autocomplete, name, id, aria-label)
+  const ADDRESS_INPUT_ATTR_RE =
+    /(?:^|[-_\s])(?:street[-_\s]?address|address[-_\s]?line[123]?|address[123]?|billing[-_\s]?address|shipping[-_\s]?address|postal[-_\s]?code|zip[-_\s]?code|direcci[oó]n|domicilio|calle|apartamento|codigo[-_\s]?postal)(?:$|[-_\s])/i;
+
+  function isAddressInputElement(el) {
+    if (!el || typeof el.getAttribute !== 'function') return false;
+    const ac = (el.getAttribute('autocomplete') || '').toLowerCase();
+    if (
+      ac.includes('street-address') ||
+      ac.includes('address-line') ||
+      ac.includes('postal-code')
+    ) {
+      return true;
+    }
+    const attrs = [
+      el.getAttribute('name'),
+      el.id,
+      el.getAttribute('aria-label'),
+      el.getAttribute('placeholder')
+    ];
+    return attrs.some((val) => val && ADDRESS_INPUT_ATTR_RE.test(val));
+  }
+
   function isLikelyDate(text) {
     return /^\d{4}[-/]\d{2}[-/]\d{2}$/.test(text.trim());
   }
@@ -153,7 +204,8 @@
           detectors.cards ||
           detectors.emails ||
           detectors.phones ||
-          detectors.tokens
+          detectors.tokens ||
+          detectors.addresses
       ),
       findMatches(text) {
         if (!text || typeof text !== 'string') return [];
@@ -221,13 +273,24 @@
           }
         }
 
-        // 5. API Keys & Tokens
+        // 5. API Keys, DB URLs, Tokens & SSH/GPG
         if (detectors.tokens) {
           for (const re of TOKEN_PATTERNS) {
             re.lastIndex = 0;
             let m;
             while ((m = re.exec(text)) !== null) {
               ranges.push({ start: m.index, end: m.index + m[0].length, reason: 'token' });
+            }
+          }
+        }
+
+        // 6. Street & Postal Addresses (EN / ES / UK / CA)
+        if (detectors.addresses && trimmed.length >= 6) {
+          for (const re of ADDRESS_PATTERNS) {
+            re.lastIndex = 0;
+            let m;
+            while ((m = re.exec(text)) !== null) {
+              ranges.push({ start: m.index, end: m.index + m[0].length, reason: 'address' });
             }
           }
         }
@@ -261,6 +324,7 @@
   Difuserlo.detectors = {
     isValidLuhn,
     hasPlausibleCardPrefix,
+    isAddressInputElement,
     buildKeywordRegex,
     createMatcher,
     mergeRanges

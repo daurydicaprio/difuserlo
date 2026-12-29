@@ -77,10 +77,10 @@ body {
 
 .popup-shell {
   position: relative;
-  padding: 14px 14px 12px;
+  padding: 10px 12px 9px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 7px;
   overflow: hidden;
 }
 
@@ -302,7 +302,7 @@ html[data-theme="light"] .icon-sun {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 9px 11px;
+  padding: 7px 10px;
   box-shadow: var(--shadow-card);
 }
 
@@ -405,9 +405,9 @@ html[data-theme="light"] .site-pause-btn.is-paused {
 .hero-btn {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
-  padding: 10px 11px;
+  padding: 8px 10px;
   border-radius: var(--radius);
   border: 1px solid var(--border);
   text-align: left;
@@ -454,10 +454,17 @@ html[data-theme="light"] .site-pause-btn.is-paused {
   color: var(--danger);
 }
 
+.hero-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .hero-top {
   display: flex;
   align-items: center;
-  gap: 7px;
+  justify-content: space-between;
+  gap: 6px;
 }
 
 .hero-icon {
@@ -514,7 +521,7 @@ html[data-theme="light"] .site-pause-btn.is-paused {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 10px 12px;
+  padding: 8px 10px;
   box-shadow: var(--shadow-card);
 }
 
@@ -522,7 +529,7 @@ html[data-theme="light"] .site-pause-btn.is-paused {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
 .section-label {
@@ -538,28 +545,29 @@ html[data-theme="light"] .site-pause-btn.is-paused {
   color: var(--muted);
 }
 
-/* Detector Pills */
+/* Detector Pills (5 crisp single-row pills) */
 .detector-pills {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
 }
 
 .detector-pill {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  padding: 6px 4px;
-  border-radius: 8px;
+  gap: 4px;
+  padding: 5px 2px;
+  border-radius: 7px;
   border: 1px solid var(--border);
   background: var(--surface-elev);
   color: var(--muted);
   font-family: var(--font-sans);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   cursor: pointer;
   transition: all 140ms ease;
+  white-space: nowrap;
 }
 
 .detector-pill:hover {
@@ -593,13 +601,13 @@ html[data-theme="light"] .site-pause-btn.is-paused {
 .controls-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 7px;
 }
 
 .toggle-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  gap: 7px;
 }
 
 .mini-toggle-row {
@@ -607,8 +615,8 @@ html[data-theme="light"] .site-pause-btn.is-paused {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 7px 8px;
-  border-radius: 9px;
+  padding: 5px 8px;
+  border-radius: 8px;
   background: var(--surface-elev);
   border: 1px solid var(--border);
   cursor: pointer;
@@ -772,10 +780,10 @@ html[data-theme="light"] .seg-btn.is-active {
 }
 
 .rules-body {
-  margin-top: 9px;
+  margin-top: 7px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .quick-add-form {
@@ -831,11 +839,11 @@ html[data-theme="light"] .quick-add-btn {
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: 116px;
+  max-height: 92px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
 }
 
 .rule-item {
@@ -885,6 +893,41 @@ html[data-theme="light"] .rule-kind.is-element {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.rule-label.is-masked {
+  font-family: var(--font-mono);
+  letter-spacing: 0.03em;
+  color: var(--text-soft);
+}
+
+.rule-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.rule-eye-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.rule-eye-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.rule-eye-btn.is-revealed {
+  color: var(--accent-bright);
+  background: var(--accent-soft);
 }
 
 .rule-remove-btn {

@@ -51,6 +51,42 @@
   let isSupportedPage = false;
   let panicActive = false;
   let blurCount = 0;
+  const revealedRuleKeys = new Set();
+
+  function createEyeIconSvg(revealed) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', '13');
+    svg.setAttribute('height', '13');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '2');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+
+    if (revealed) {
+      const p1 = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      p1.setAttribute('d', 'M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a21.77 21.77 0 0 1 5.06-5.94');
+      const p2 = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      p2.setAttribute('d', 'M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a21.8 21.8 0 0 1-2.16 3.19');
+      const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      line.setAttribute('x1', '1');
+      line.setAttribute('y1', '1');
+      line.setAttribute('x2', '23');
+      line.setAttribute('y2', '23');
+      svg.append(p1, p2, line);
+    } else {
+      const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      p.setAttribute('d', 'M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z');
+      const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      c.setAttribute('cx', '12');
+      c.setAttribute('cy', '12');
+      c.setAttribute('r', '3');
+      svg.append(p, c);
+    }
+    return svg;
+  }
 
   function isRestrictedHost(hostname, pathname) {
     const h = String(hostname || '').toLowerCase();
@@ -104,12 +140,14 @@
     }
   }
 
-  async function sendTabReapply() {
+  async function refreshTabBlurCount() {
     if (!activeTab || !activeTab.id || !isSupportedPage) return;
     try {
+      // Wait briefly so chrome.storage.onChanged applies on the tab, then read fresh count without duplicate rescan
+      await new Promise((r) => setTimeout(r, 45));
       const res = await chrome.tabs.sendMessage(
         activeTab.id,
-        { type: 'DIFUSERLO_REAPPLY' },
+        { type: 'DIFUSERLO_PING' },
         { frameId: 0 }
       );
       if (res && typeof res.blurCount === 'number') {
@@ -118,10 +156,6 @@
     } catch {
       // Ignore if tab hasn't finished loading
     }
-  }
-
-  function broadcastReapply() {
-    chrome.runtime.sendMessage({ type: 'BG_BROADCAST_REAPPLY' }).catch(() => {});
   }
 
   // --- Render ---
@@ -216,8 +250,7 @@
           return s;
         });
         renderDetectors();
-        await sendTabReapply();
-        broadcastReapply();
+        await refreshTabBlurCount();
         renderSiteStrip();
       });
       frag.appendChild(btn);
@@ -278,6 +311,10 @@
     const frag = document.createDocumentFragment();
 
     for (const rule of elements) {
+      const key = `el:${rule.id || rule.selector}`;
+      const isRevealed = revealedRuleKeys.has(key);
+      const rawLabel = rule.label || rule.text || rule.selector;
+
       const li = document.createElement('li');
       li.className = 'rule-item';
 
@@ -289,31 +326,50 @@
       kind.textContent = 'EL';
 
       const label = document.createElement('span');
-      label.className = 'rule-label';
-      const displayLabel = rule.label || rule.text || rule.selector;
-      label.textContent = displayLabel;
-      label.title = rule.selector;
+      label.className = isRevealed ? 'rule-label' : 'rule-label is-masked';
+      label.textContent = isRevealed ? rawLabel : Difuserlo.maskKeepInitial(rawLabel);
+
+      const actions = document.createElement('div');
+      actions.className = 'rule-actions';
+
+      const eyeBtn = document.createElement('button');
+      eyeBtn.type = 'button';
+      eyeBtn.className = isRevealed ? 'rule-eye-btn is-revealed' : 'rule-eye-btn';
+      eyeBtn.setAttribute('aria-label', isRevealed ? 'Hide rule text' : 'Reveal rule text');
+      eyeBtn.title = isRevealed ? 'Hide' : 'Reveal';
+      eyeBtn.appendChild(createEyeIconSvg(isRevealed));
+      eyeBtn.addEventListener('click', () => {
+        if (revealedRuleKeys.has(key)) revealedRuleKeys.delete(key);
+        else revealedRuleKeys.add(key);
+        renderSiteRules();
+      });
 
       const rm = document.createElement('button');
       rm.type = 'button';
       rm.className = 'rule-remove-btn';
       rm.textContent = '×';
-      rm.setAttribute('aria-label', `Remove ${displayLabel}`);
+      rm.setAttribute('aria-label', 'Remove element rule');
       rm.addEventListener('click', async () => {
+        revealedRuleKeys.delete(key);
         state = await Difuserlo.storage.removeSiteElementRule(activeHost, rule.id || rule.selector);
         renderSiteRules();
-        await sendTabReapply();
+        await refreshTabBlurCount();
         renderSiteStrip();
       });
 
       main.appendChild(kind);
       main.appendChild(label);
+      actions.appendChild(eyeBtn);
+      actions.appendChild(rm);
       li.appendChild(main);
-      li.appendChild(rm);
+      li.appendChild(actions);
       frag.appendChild(li);
     }
 
     for (const word of words) {
+      const key = `txt:${word.toLowerCase()}`;
+      const isRevealed = revealedRuleKeys.has(key);
+
       const li = document.createElement('li');
       li.className = 'rule-item';
 
@@ -325,25 +381,43 @@
       kind.textContent = 'TXT';
 
       const label = document.createElement('span');
-      label.className = 'rule-label';
-      label.textContent = word;
+      label.className = isRevealed ? 'rule-label' : 'rule-label is-masked';
+      label.textContent = isRevealed ? word : Difuserlo.maskKeepInitial(word);
+
+      const actions = document.createElement('div');
+      actions.className = 'rule-actions';
+
+      const eyeBtn = document.createElement('button');
+      eyeBtn.type = 'button';
+      eyeBtn.className = isRevealed ? 'rule-eye-btn is-revealed' : 'rule-eye-btn';
+      eyeBtn.setAttribute('aria-label', isRevealed ? 'Hide word' : 'Reveal word');
+      eyeBtn.title = isRevealed ? 'Hide' : 'Reveal';
+      eyeBtn.appendChild(createEyeIconSvg(isRevealed));
+      eyeBtn.addEventListener('click', () => {
+        if (revealedRuleKeys.has(key)) revealedRuleKeys.delete(key);
+        else revealedRuleKeys.add(key);
+        renderSiteRules();
+      });
 
       const rm = document.createElement('button');
       rm.type = 'button';
       rm.className = 'rule-remove-btn';
       rm.textContent = '×';
-      rm.setAttribute('aria-label', `Remove ${word}`);
+      rm.setAttribute('aria-label', 'Remove saved word');
       rm.addEventListener('click', async () => {
+        revealedRuleKeys.delete(key);
         state = await Difuserlo.storage.removeSiteWord(activeHost, word);
         renderSiteRules();
-        await sendTabReapply();
+        await refreshTabBlurCount();
         renderSiteStrip();
       });
 
       main.appendChild(kind);
       main.appendChild(label);
+      actions.appendChild(eyeBtn);
+      actions.appendChild(rm);
       li.appendChild(main);
-      li.appendChild(rm);
+      li.appendChild(actions);
       frag.appendChild(li);
     }
 
@@ -396,8 +470,7 @@
       return s;
     });
     renderStatusHeader();
-    await sendTabReapply();
-    broadcastReapply();
+    await refreshTabBlurCount();
     renderSiteStrip();
   });
 
@@ -407,8 +480,7 @@
     state = await Difuserlo.storage.setSitePaused(activeHost, !currentlyPaused);
     renderStatusHeader();
     renderSiteStrip();
-    await sendTabReapply();
-    broadcastReapply();
+    await refreshTabBlurCount();
     renderSiteStrip();
   });
 
@@ -445,16 +517,14 @@
       return s;
     });
     renderStatusHeader();
-    await sendTabReapply();
-    broadcastReapply();
+    await refreshTabBlurCount();
     renderSiteStrip();
   });
 
   blurImagesToggle.addEventListener('change', async () => {
     if (!isSupportedPage || !activeHost) return;
     state = await Difuserlo.storage.setSiteBlurImages(activeHost, blurImagesToggle.checked);
-    await sendTabReapply();
-    broadcastReapply();
+    await refreshTabBlurCount();
     renderSiteStrip();
   });
 
@@ -467,8 +537,6 @@
         return s;
       });
       renderControls();
-      await sendTabReapply();
-      broadcastReapply();
     });
   }
 
@@ -481,8 +549,6 @@
         return s;
       });
       renderControls();
-      await sendTabReapply();
-      broadcastReapply();
     });
   }
 
@@ -508,7 +574,7 @@
     quickWordInput.value = '';
     renderSiteRules();
     await ensureInjectedOnActiveTab();
-    await sendTabReapply();
+    await refreshTabBlurCount();
     renderSiteStrip();
   });
 
@@ -517,7 +583,7 @@
     state = await Difuserlo.storage.clearSiteRules(activeHost);
     renderControls();
     renderSiteRules();
-    await sendTabReapply();
+    await refreshTabBlurCount();
     renderSiteStrip();
   });
 

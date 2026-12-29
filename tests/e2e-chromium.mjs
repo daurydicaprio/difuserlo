@@ -101,7 +101,21 @@ const harnessHtml = demoHtml.replace(
   <script>
     // Mock chrome APIs faithfully with in-memory storage & fake https hostname
     (function() {
-      const store = {};
+      const store = {
+        difuserlo_state_v1: {
+          enabled: true,
+          autoBlurOnLoad: true,
+          theme: 'dark',
+          globalKeywords: ['SecretCompany'],
+          sites: {
+            'dashboard.stripe.com': {
+              blurImages: false,
+              elements: [],
+              words: ['daury']
+            }
+          }
+        }
+      };
       const listeners = [];
       window.chrome = {
         storage: {
@@ -180,10 +194,11 @@ const harnessHtml = demoHtml.replace(
         // 1b. Shadow DOM email auto-blurring (Google-style account popover)
         const shadowHost = document.getElementById('shadow-account-host');
         const shadowEmailEl = shadowHost && shadowHost.shadowRoot && shadowHost.shadowRoot.getElementById('shadow-email');
-        check('Shadow DOM email auto-blurred with injected style',
+        check('Shadow DOM email auto-blurred with adoptedStyleSheets or injected style',
           Boolean(shadowEmailEl) &&
           shadowEmailEl.classList.contains('difuserlo-blurred-el') &&
-          Boolean(shadowHost.shadowRoot.querySelector('style[data-difuserlo-shadow-style="true"]'))
+          ((shadowHost.shadowRoot.adoptedStyleSheets && shadowHost.shadowRoot.adoptedStyleSheets.length > 0) ||
+            Boolean(shadowHost.shadowRoot.querySelector('style[data-difuserlo-shadow-style="true"]')))
         );
 
         // 1b2. <select> dropdown (closed blur + expanded <option> text masking + untouched option.value!)
@@ -217,6 +232,12 @@ const harnessHtml = demoHtml.replace(
         );
         check('Database connection string with password blurred automatically',
           document.getElementById('db-conn-url').classList.contains('difuserlo-blurred-el')
+        );
+        check('English & Spanish street addresses and street-address input blurred automatically',
+          document.getElementById('addr-en').classList.contains('difuserlo-blurred-el') &&
+          document.getElementById('addr-es').classList.contains('difuserlo-blurred-el') &&
+          document.getElementById('addr-input').classList.contains('difuserlo-blurred-el') &&
+          document.getElementById('addr-input').value === 'Los Cacicazgos'
         );
 
         const origTitle = document.title;
@@ -295,11 +316,26 @@ const harnessHtml = demoHtml.replace(
           withPhoneAndKw.filter((t) => t.includes('Jordan Vance')).length >= 3
         );
 
-        // 3. Visual Picker + Persistent Site-Wide Text Memory
+        // 3. Visual Picker + Privacy Hover Check + Persistent Site-Wide Text Memory
         window.__difuserloEngine.startPicker();
         check('Picker HUD rendered and marked as Difuserlo UI',
           Boolean(document.getElementById('difuserlo-picker-hud')) &&
           document.getElementById('difuserlo-picker-hud').getAttribute('data-difuserlo-ui') === 'true'
+        );
+
+        // Hover over an already-blurred email input and confirm #difuserlo-picker-tag NEVER leaks the raw email!
+        const emailRect = emailInput.getBoundingClientRect();
+        document.dispatchEvent(
+          new MouseEvent('mousemove', {
+            bubbles: true,
+            clientX: emailRect.left + 8,
+            clientY: emailRect.top + 8
+          })
+        );
+        const pickerTagText = (document.getElementById('difuserlo-picker-tag') || {}).textContent || '';
+        check('Picker hover tooltip NEVER leaks raw email value from blurred input',
+          !pickerTagText.includes('billing@acme-demo.io') &&
+          !pickerTagText.includes('@')
         );
 
         const wsTargets = document.querySelectorAll('[data-testid="secret-workspace-id"]');
@@ -409,7 +445,21 @@ for (const page of [
     window.addEventListener('error', (e) => window.__uiErrors.push(e.message));
     window.addEventListener('unhandledrejection', (e) => window.__uiErrors.push(String(e.reason)));
     (function() {
-      const store = {};
+      const store = {
+        difuserlo_state_v1: {
+          enabled: true,
+          autoBlurOnLoad: true,
+          theme: 'dark',
+          globalKeywords: ['SecretCompany'],
+          sites: {
+            'dashboard.stripe.com': {
+              blurImages: false,
+              elements: [],
+              words: ['daury']
+            }
+          }
+        }
+      };
       window.chrome = {
         storage: {
           local: {
@@ -455,6 +505,7 @@ for (const page of [
           out.textContent = JSON.stringify({
             theme: document.documentElement.getAttribute('data-theme'),
             text: document.body.innerText,
+            scrollHeight: document.body.scrollHeight,
             previewBlurs: document.querySelectorAll('.preview-blur').length,
             errors: window.__uiErrors
           });
@@ -480,16 +531,23 @@ for (const page of [
   assert.ok(uiData.text.includes('Version .001'), `${page.name} must show Version .001`);
   assert.ok(uiData.text.includes('daurydicaprio.com'), `${page.name} must credit daurydicaprio.com`);
   assert.ok(uiData.text.includes('daury.dev'), `${page.name} must credit daury.dev`);
+  if (page.name === 'Popup UI') {
+    assert.ok(uiData.text.includes('d••••'), 'Popup Site Memory must mask saved word with initial + bullets');
+    assert.ok(!uiData.text.includes('TXT\ndaury') && !/\bdaury\b/.test(uiData.text.replace(/daury\.dev|daurydicaprio\.com/g, '')), 'Popup must NOT expose raw saved word by default');
+    assert.ok(uiData.scrollHeight <= 595, `Popup height (${uiData.scrollHeight}px) must fit cleanly within 600px without clipping`);
+  }
   if (page.assertLivePreview) {
+    assert.ok(uiData.text.includes('S••••••••••'), 'Options Global Keywords must mask saved keyword with initial + bullets');
+    assert.ok(!uiData.text.includes('SecretCompany'), 'Options must NOT expose raw saved global keyword by default');
     assert.ok(
-      uiData.previewBlurs >= 3,
-      `Options Live Detector Preview should blur >=3 sample tokens (got ${uiData.previewBlurs})`
+      uiData.previewBlurs >= 5,
+      `Options Live Detector Preview should blur >=5 sample tokens incl. addresses (got ${uiData.previewBlurs})`
     );
   }
   console.log(
-    `  ✓ ${page.name} rendered cleanly in Chromium (dark mode, Version .001, 0 errors${
-      page.assertLivePreview ? `, ${uiData.previewBlurs} live preview blurs` : ''
-    })`
+    `  ✓ ${page.name} rendered cleanly in Chromium (dark mode, Version .001, masked secrets, 0 errors${
+      page.name === 'Popup UI' ? `, height=${uiData.scrollHeight}px` : ''
+    }${page.assertLivePreview ? `, ${uiData.previewBlurs} live preview blurs` : ''})`
   );
 }
 

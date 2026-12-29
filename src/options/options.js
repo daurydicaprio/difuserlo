@@ -5,7 +5,8 @@
   const SAMPLE_PREVIEW_TEXT = [
     'Account: Jordan Vance (Order #2026-8841)',
     'Google Menu Email: daury.demo@gmail.com',
-    'Support Phone: +1 (809) 555-0192',
+    'Billing Address: 742 Evergreen Terrace, Suite 4B, Springfield, IL 62704',
+    'Dirección: Av. Abraham Lincoln #452, Apto. 3B',
     'Card: 4532 1488 0343 6464',
     'Stripe Key: ' + ['sk', 'test', '51H8xFakeKeyExample123456'].join('_')
   ].join('\n');
@@ -15,6 +16,7 @@
     email: 'email',
     phone: 'phone',
     token: 'token',
+    address: 'address',
     keyword: 'keyword'
   };
 
@@ -23,6 +25,9 @@
   let previewRevealed = false;
   let peekKeyDown = false;
   let recordingTarget = null; // 'picker' | 'panic' | null
+  let revealAllKeywords = false;
+  const revealedKeywords = new Set();
+  const revealedSiteItems = new Set();
   const openSites = new Set();
   const pendingClearSites = new Set();
 
@@ -67,6 +72,7 @@
     keywordFeedback: document.getElementById('keyword-feedback'),
     keywordsCount: document.getElementById('keywords-count'),
     keywordsToolbar: document.getElementById('keywords-toolbar'),
+    toggleAllKeywordsBtn: document.getElementById('toggle-all-keywords-btn'),
     keywordsList: document.getElementById('keywords-list'),
     clearKeywordsBtn: document.getElementById('clear-keywords-btn'),
     clearKeywordsConfirm: document.getElementById('clear-keywords-confirm'),
@@ -92,6 +98,40 @@
     return node;
   }
 
+  function createEyeSvg(revealed) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', '13');
+    svg.setAttribute('height', '13');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '2');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    if (revealed) {
+      const p1 = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      p1.setAttribute('d', 'M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a21.77 21.77 0 0 1 5.06-5.94');
+      const p2 = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      p2.setAttribute('d', 'M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a21.8 21.8 0 0 1-2.16 3.19');
+      const ln = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      ln.setAttribute('x1', '1');
+      ln.setAttribute('y1', '1');
+      ln.setAttribute('x2', '23');
+      ln.setAttribute('y2', '23');
+      svg.append(p1, p2, ln);
+    } else {
+      const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      p.setAttribute('d', 'M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z');
+      const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      c.setAttribute('cx', '12');
+      c.setAttribute('cy', '12');
+      c.setAttribute('r', '3');
+      svg.append(p, c);
+    }
+    return svg;
+  }
+
   function showSavedPill(label) {
     els.saveIndicatorText.textContent = label || 'Saved';
     els.saveIndicator.hidden = false;
@@ -108,15 +148,8 @@
     if (kind === 'accent') node.classList.add('is-accent');
   }
 
-  function broadcastReapply() {
-    if (chrome && chrome.runtime && chrome.runtime.sendMessage) {
-      chrome.runtime.sendMessage({ type: 'BG_BROADCAST_REAPPLY' }).catch(() => {});
-    }
-  }
-
   async function applyMutation(fn, savedLabel) {
     state = await fn();
-    broadcastReapply();
     renderAll();
     showSavedPill(savedLabel || 'Saved');
   }
@@ -229,7 +262,7 @@
     }
     els.previewOutput.replaceChildren(frag);
 
-    const counts = { card: 0, email: 0, phone: 0, token: 0, keyword: 0 };
+    const counts = { card: 0, email: 0, phone: 0, token: 0, address: 0, keyword: 0 };
     for (const r of ranges) {
       if (Object.prototype.hasOwnProperty.call(counts, r.reason)) counts[r.reason] += 1;
     }
@@ -243,6 +276,7 @@
     ];
     for (const [key, plural] of [
       ['email', 'emails'],
+      ['address', 'addresses'],
       ['card', 'cards'],
       ['token', 'tokens'],
       ['phone', 'phones'],
@@ -373,7 +407,7 @@
     els.blurLevelGroup.replaceChildren(...blurNodes);
   }
 
-  /* --- Global Keywords --- */
+  /* --- Global Keywords (Masked by default: initial + bullets + Eye toggle) --- */
   function renderKeywords() {
     const list = state.globalKeywords || [];
     els.keywordsCount.textContent = `${list.length} saved`;
@@ -381,6 +415,12 @@
     if (list.length === 0) {
       els.clearKeywordsConfirm.hidden = true;
       els.clearKeywordsBtn.hidden = false;
+      revealAllKeywords = false;
+    }
+
+    if (els.toggleAllKeywordsBtn) {
+      els.toggleAllKeywordsBtn.textContent = revealAllKeywords ? 'Hide all' : 'Show all';
+      els.toggleAllKeywordsBtn.setAttribute('aria-pressed', String(revealAllKeywords));
     }
 
     if (list.length === 0) {
@@ -391,14 +431,47 @@
     }
 
     const nodes = list.map((word) => {
+      const key = word.toLowerCase();
+      const isShown = revealAllKeywords || revealedKeywords.has(key);
+
       const chip = el('span', 'chip');
-      chip.appendChild(el('span', '', word));
+      chip.appendChild(
+        el(
+          'span',
+          isShown ? '' : 'chip-text-masked',
+          isShown ? word : Difuserlo.maskKeepInitial(word)
+        )
+      );
+
+      const eyeBtn = el('button', isShown ? 'chip-eye is-revealed' : 'chip-eye');
+      eyeBtn.type = 'button';
+      eyeBtn.setAttribute('aria-label', isShown ? 'Hide keyword' : 'Reveal keyword');
+      eyeBtn.title = isShown ? 'Hide' : 'Reveal';
+      eyeBtn.appendChild(createEyeSvg(isShown));
+      eyeBtn.addEventListener('click', () => {
+        if (revealAllKeywords) {
+          revealAllKeywords = false;
+          revealedKeywords.clear();
+          for (const w of list) {
+            if (w.toLowerCase() !== key) revealedKeywords.add(w.toLowerCase());
+          }
+        } else if (revealedKeywords.has(key)) {
+          revealedKeywords.delete(key);
+        } else {
+          revealedKeywords.add(key);
+        }
+        renderKeywords();
+      });
+
       const rm = el('button', 'chip-remove', '×');
       rm.type = 'button';
-      rm.setAttribute('aria-label', `Remove ${word}`);
+      rm.setAttribute('aria-label', 'Remove keyword');
       rm.addEventListener('click', () => {
+        revealedKeywords.delete(key);
         applyMutation(() => Difuserlo.storage.removeGlobalKeyword(word));
       });
+
+      chip.appendChild(eyeBtn);
       chip.appendChild(rm);
       return chip;
     });
@@ -473,23 +546,51 @@
           wrap.appendChild(el('h4', 'site-subhead', 'Saved Elements'));
           const list = el('div', 'site-rules-list');
           for (const rule of site.elements) {
+            const itemKey = `${host}:el:${rule.id || rule.selector}`;
+            const isShown = revealedSiteItems.has(itemKey);
+            const rawLabel = rule.label || rule.text || rule.selector;
+
             const row = el('div', 'site-rule-row');
             const copy = el('div', 'site-rule-copy');
-            copy.appendChild(el('span', 'site-rule-label', rule.label || rule.text || rule.selector));
             copy.appendChild(
               el(
                 'span',
-                'site-rule-selector',
-                rule.rememberText && rule.text ? `${rule.selector} · remembers text` : rule.selector
+                isShown ? 'site-rule-label' : 'site-rule-label chip-text-masked',
+                isShown ? rawLabel : Difuserlo.maskKeepInitial(rawLabel)
               )
             );
+            const selectorMeta = isShown
+              ? rule.rememberText && rule.text
+                ? `${rule.selector} · remembers text`
+                : rule.selector
+              : rule.rememberText && rule.text
+              ? 'Selector hidden · remembers text'
+              : 'Selector hidden';
+            copy.appendChild(el('span', 'site-rule-selector', selectorMeta));
+
+            const actions = el('div', 'site-rule-actions');
+            const eyeBtn = el('button', isShown ? 'chip-eye is-revealed' : 'chip-eye');
+            eyeBtn.type = 'button';
+            eyeBtn.title = isShown ? 'Hide' : 'Reveal';
+            eyeBtn.setAttribute('aria-label', isShown ? 'Hide rule text' : 'Reveal rule text');
+            eyeBtn.appendChild(createEyeSvg(isShown));
+            eyeBtn.addEventListener('click', () => {
+              if (revealedSiteItems.has(itemKey)) revealedSiteItems.delete(itemKey);
+              else revealedSiteItems.add(itemKey);
+              renderSites();
+            });
+
             const rm = el('button', 'btn btn-ghost btn-sm', 'Remove');
             rm.type = 'button';
             rm.addEventListener('click', () => {
+              revealedSiteItems.delete(itemKey);
               applyMutation(() => Difuserlo.storage.removeSiteElementRule(host, rule.id || rule.selector));
             });
+
+            actions.appendChild(eyeBtn);
+            actions.appendChild(rm);
             row.appendChild(copy);
-            row.appendChild(rm);
+            row.appendChild(actions);
             list.appendChild(row);
           }
           wrap.appendChild(list);
@@ -502,13 +603,36 @@
           const chips = el('div', 'chips-list');
           chips.style.marginTop = '0';
           for (const w of site.words) {
+            const itemKey = `${host}:word:${w.toLowerCase()}`;
+            const isShown = revealedSiteItems.has(itemKey);
+
             const chip = el('span', 'chip');
-            chip.appendChild(el('span', '', w));
+            chip.appendChild(
+              el(
+                'span',
+                isShown ? '' : 'chip-text-masked',
+                isShown ? w : Difuserlo.maskKeepInitial(w)
+              )
+            );
+
+            const eyeBtn = el('button', isShown ? 'chip-eye is-revealed' : 'chip-eye');
+            eyeBtn.type = 'button';
+            eyeBtn.title = isShown ? 'Hide' : 'Reveal';
+            eyeBtn.setAttribute('aria-label', isShown ? 'Hide site word' : 'Reveal site word');
+            eyeBtn.appendChild(createEyeSvg(isShown));
+            eyeBtn.addEventListener('click', () => {
+              if (revealedSiteItems.has(itemKey)) revealedSiteItems.delete(itemKey);
+              else revealedSiteItems.add(itemKey);
+              renderSites();
+            });
+
             const rm = el('button', 'chip-remove', '×');
             rm.type = 'button';
             rm.addEventListener('click', () => {
+              revealedSiteItems.delete(itemKey);
               applyMutation(() => Difuserlo.storage.removeSiteWord(host, w));
             });
+            chip.appendChild(eyeBtn);
             chip.appendChild(rm);
             chips.appendChild(chip);
           }
@@ -755,7 +879,9 @@
       els.keywordInput.value = '';
       setFeedback(
         els.keywordFeedback,
-        parts.length === 1 ? `Added "${parts[0]}".` : `Added ${parts.length} keywords.`,
+        parts.length === 1
+          ? `Added "${Difuserlo.maskKeepInitial(parts[0])}".`
+          : `Added ${parts.length} keywords.`,
         'accent'
       );
       await applyMutation(() =>
@@ -784,6 +910,14 @@
       );
       setFeedback(els.keywordFeedback, `Added ${lines.length} lines.`, 'accent');
     });
+
+    if (els.toggleAllKeywordsBtn) {
+      els.toggleAllKeywordsBtn.addEventListener('click', () => {
+        revealAllKeywords = !revealAllKeywords;
+        if (!revealAllKeywords) revealedKeywords.clear();
+        renderKeywords();
+      });
+    }
 
     els.clearKeywordsBtn.addEventListener('click', () => {
       els.clearKeywordsBtn.hidden = true;

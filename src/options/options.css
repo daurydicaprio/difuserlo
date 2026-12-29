@@ -1038,6 +1038,12 @@ html[data-theme="light"] .bulk-summary {
   color: var(--text-soft);
 }
 
+.toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .chips-list {
   margin-top: 10px;
   display: flex;
@@ -1048,12 +1054,40 @@ html[data-theme="light"] .bulk-summary {
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 8px 5px 11px;
+  gap: 5px;
+  padding: 5px 7px 5px 11px;
   border-radius: 999px;
   background: var(--surface-elev);
   border: 1px solid var(--border-strong);
   font-size: 12.5px;
+}
+
+.chip-text-masked {
+  font-family: var(--font-mono);
+  letter-spacing: 0.03em;
+  color: var(--text-soft);
+}
+
+.chip-eye {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.chip-eye:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.chip-eye.is-revealed {
+  color: var(--accent-bright);
+  background: var(--accent-soft);
 }
 
 .chip-remove {
@@ -1203,6 +1237,13 @@ html[data-theme="light"] .bulk-summary {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.site-rule-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .site-footer {

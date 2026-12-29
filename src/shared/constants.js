@@ -56,7 +56,7 @@
       key: 'emails',
       shortLabel: 'Emails',
       label: 'Email Addresses',
-      description: 'Automatically blurs email addresses in text, menus, iframes, and input fields.'
+      description: 'Automatically blurs email addresses in text, menus, selects, iframes, and inputs.'
     },
     {
       key: 'cards',
@@ -69,6 +69,12 @@
       shortLabel: 'Keys',
       label: 'API Keys, DB URLs & SSH/GPG',
       description: 'Detects Stripe/GitHub/GitLab/AWS/OpenAI/webhook tokens, database URLs with passwords, JWTs, SSH fingerprints & keys, and GPG fingerprints.'
+    },
+    {
+      key: 'addresses',
+      shortLabel: 'Address',
+      label: 'Street & Postal Addresses',
+      description: 'Smart local detection for English & Spanish street addresses, apartments, postal/ZIP lines, and billing address fields.'
     },
     {
       key: 'phones',
@@ -95,6 +101,7 @@
       emails: true,
       cards: true,
       tokens: true,
+      addresses: true,
       phones: false
     },
     pausedSites: [], // string[] hostnames temporarily paused
@@ -243,6 +250,19 @@
   Difuserlo.formatPeekKey = function formatPeekKey(key) {
     const found = Difuserlo.PEEK_KEYS.find((k) => k.value === key);
     return found ? found.label : 'Alt';
+  };
+
+  /**
+   * Mask a sensitive string keeping ONLY its first visible character (e.g. "daury" -> "d••••").
+   * Keeps saved keywords/rules recognizable without exposing them while screen recording.
+   */
+  Difuserlo.maskKeepInitial = function maskKeepInitial(value) {
+    const clean = typeof value === 'string' ? value.trim() : '';
+    if (!clean) return '••••';
+    const chars = Array.from(clean);
+    if (chars.length <= 1) return `${chars[0]}•••`;
+    const dotCount = Math.min(10, Math.max(4, chars.length - 1));
+    return `${chars[0]}${'•'.repeat(dotCount)}`;
   };
 
   if (typeof module !== 'undefined' && module.exports) {
