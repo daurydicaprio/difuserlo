@@ -226,6 +226,18 @@ test('mergeWithDefaults enforces dark theme, autoBlurOnLoad, and migrates alt-ho
   assert.equal(clean.detectors.tokens, true);
 });
 
+// 7b. Security: storage sanitization blocks prototype pollution, CSS-injecting selectors, and oversized inputs
+test('mergeWithDefaults sanitizes imported JSON against prototype pollution and CSS injection', () => {
+  const malicious = JSON.parse(
+    '{"__proto__":{"polluted":true},"sites":{"__proto__":{"blurImages":true},"example.com":{"blurImages":false,"elements":[{"selector":"body { display:none }"},{"selector":"#ok-id","text":"secret","rememberText":true}]}}}'
+  );
+  const clean = storage.mergeWithDefaults(malicious);
+  assert.equal(({}).polluted, undefined);
+  assert.equal(Object.prototype.hasOwnProperty.call(clean.sites, '__proto__'), false);
+  assert.equal(clean.sites['example.com'].elements.length, 1);
+  assert.equal(clean.sites['example.com'].elements[0].selector, '#ok-id');
+});
+
 // 8. Custom layout-safe shortcut helpers
 test('shortcut helpers normalize and match KeyboardEvent codes across layouts', () => {
   assert.equal(Difuserlo.normalizeShortcut('shift + ctrl + b'), 'Ctrl+Shift+B');

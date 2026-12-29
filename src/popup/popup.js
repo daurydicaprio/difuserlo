@@ -293,7 +293,7 @@
 
     rulesCountBadge.textContent = String(total);
     clearRulesBtn.classList.toggle('hidden', !isSupportedPage || total === 0);
-    rulesList.innerHTML = '';
+    rulesList.replaceChildren();
 
     if (!isSupportedPage) {
       rulesEmpty.textContent = 'Open a website to manage rules for that domain.';

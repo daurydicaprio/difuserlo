@@ -117,22 +117,6 @@ async function sendToTabFrames(tabId, message, topOnly) {
 }
 
 /**
- * Notify all open HTTP/HTTPS tabs (all frames) that state changed.
- */
-async function notifyTabsStateChanged() {
-  try {
-    const tabs = await chrome.tabs.query({});
-    await Promise.allSettled(
-      tabs
-        .filter((t) => t.id && Difuserlo.isSupportedUrl(t.url))
-        .map((t) => chrome.tabs.sendMessage(t.id, { type: 'DIFUSERLO_REAPPLY' }))
-    );
-  } catch {
-    // Ignore tabs without content script
-  }
-}
-
-/**
  * Update toolbar badge for a specific tab.
  */
 async function updateTabBadge(tabId, info) {
@@ -245,21 +229,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || typeof message.type !== 'string') return false;
 
   (async () => {
-    const senderTabId = sender.tab && sender.tab.id;
+    const senderTabId = sender.tab && typeof sender.tab.id === 'number' ? sender.tab.id : null;
+    const resolveTabId = (explicitId) =>
+      typeof explicitId === 'number' && Number.isInteger(explicitId) ? explicitId : senderTabId;
 
     switch (message.type) {
       case 'BG_ENSURE_INJECTED': {
-        const res = await ensureInjected(message.tabId);
+        const res = await ensureInjected(resolveTabId(message.tabId));
         sendResponse(res);
         break;
       }
-      case 'BG_BROADCAST_REAPPLY': {
-        await notifyTabsStateChanged();
-        sendResponse({ ok: true });
-        break;
-      }
       case 'BG_TOGGLE_PICKER_TAB': {
-        const tabId = message.tabId || senderTabId;
+        const tabId = resolveTabId(message.tabId);
         if (!tabId) {
           sendResponse({ ok: false });
           break;
@@ -270,7 +251,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         break;
       }
       case 'BG_STOP_PICKER_TAB': {
-        const tabId = message.tabId || senderTabId;
+        const tabId = resolveTabId(message.tabId);
         if (tabId) {
           await sendToTabFrames(tabId, { type: 'DIFUSERLO_STOP_PICKER' }, false);
         }
@@ -278,7 +259,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         break;
       }
       case 'BG_TOGGLE_PANIC_TAB': {
-        const tabId = message.tabId || senderTabId;
+        const tabId = resolveTabId(message.tabId);
         if (!tabId) {
           sendResponse({ ok: false });
           break;
@@ -289,15 +270,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         break;
       }
       case 'BG_SHOW_TOAST_TOP': {
-        const tabId = message.tabId || senderTabId;
-        if (tabId && message.message) {
+        const tabId = resolveTabId(message.tabId);
+        const safeMsg = typeof message.message === 'string' ? message.message.slice(0, 240) : '';
+        if (tabId && safeMsg) {
           await sendToTabFrames(
             tabId,
             {
               type: 'DIFUSERLO_TOAST',
-              message: message.message,
-              undoHost: message.undoHost || '',
-              undoRuleId: message.undoRuleId || ''
+              message: safeMsg,
+              undoHost: typeof message.undoHost === 'string' ? message.undoHost.slice(0, 120) : '',
+              undoRuleId: typeof message.undoRuleId === 'string' ? message.undoRuleId.slice(0, 64) : ''
             },
             true
           );
@@ -306,14 +288,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         break;
       }
       case 'BG_GET_TAB_CONTEXT': {
-        // Lets cross-origin iframes (e.g. ogs.google.com) know the parent tab's hostname
-        // so pausing a site or syncing remembered text works seamlessly!
         const topHost = sender.tab && sender.tab.url ? Difuserlo.normalizeHost(sender.tab.url) : '';
         sendResponse({ ok: true, topHost });
         break;
       }
       case 'BG_UPDATE_BADGE': {
-        const tabId = message.tabId || senderTabId;
+        const tabId = resolveTabId(message.tabId);
         await updateTabBadge(tabId, message.info);
         sendResponse({ ok: true });
         break;

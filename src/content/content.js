@@ -56,6 +56,64 @@
   const pendingMutationRoots = new Set();
   let lastBadgeKey = '';
   let earlySelectorSheet = null;
+  let contextAlive = true;
+
+  /**
+   * Detect when the extension has been hot-reloaded or updated while a tab stays open,
+   * and gracefully disconnect observers so Chromium never logs "Extension context invalidated."
+   */
+  function isExtensionContextValid() {
+    if (!contextAlive) return false;
+    if (typeof chrome === 'undefined' || !chrome.runtime) return true; // Test harness without full runtime
+    // In real Chrome extension contexts, chrome.runtime.id becomes undefined once invalidated
+    if ('id' in chrome.runtime && !chrome.runtime.id) {
+      teardownOnContextInvalidated();
+      return false;
+    }
+    return true;
+  }
+
+  function teardownOnContextInvalidated() {
+    if (!contextAlive) return;
+    contextAlive = false;
+    if (observer) {
+      try {
+        observer.disconnect();
+      } catch {
+        // Ignore
+      }
+      observer = null;
+    }
+    for (const obs of shadowObservers.values()) {
+      try {
+        obs.disconnect();
+      } catch {
+        // Ignore
+      }
+    }
+    shadowObservers.clear();
+    pendingMutationRoots.clear();
+  }
+
+  function safeSendMessage(payload) {
+    if (!isExtensionContextValid()) return Promise.resolve(null);
+    if (typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.sendMessage) {
+      return Promise.resolve(null);
+    }
+    try {
+      return Promise.resolve(chrome.runtime.sendMessage(payload)).catch((err) => {
+        if (err && /Extension context invalidated/i.test(String(err))) {
+          teardownOnContextInvalidated();
+        }
+        return null;
+      });
+    } catch (err) {
+      if (err && /Extension context invalidated/i.test(String(err))) {
+        teardownOnContextInvalidated();
+      }
+      return Promise.resolve(null);
+    }
+  }
 
   let peekKeyHeld = false;
 
@@ -994,27 +1052,21 @@
   }
 
   function reportBadgeStatus(force) {
-    if (!IS_TOP_FRAME) return;
+    if (!IS_TOP_FRAME || !isExtensionContextValid()) return;
     const paused = isPausedOnCurrentSite();
     const blurCount = shouldRunBlur() ? countBlurredItems() : 0;
     const key = `${panicActive ? 1 : 0}|${pickerActive ? 1 : 0}|${paused ? 1 : 0}|${blurCount}`;
     if (!force && key === lastBadgeKey) return;
     lastBadgeKey = key;
-    try {
-      chrome.runtime
-        .sendMessage({
-          type: 'BG_UPDATE_BADGE',
-          info: {
-            panicActive,
-            pickerActive,
-            paused,
-            blurCount
-          }
-        })
-        .catch(() => {});
-    } catch {
-      // Ignore outside extension context
-    }
+    safeSendMessage({
+      type: 'BG_UPDATE_BADGE',
+      info: {
+        panicActive,
+        pickerActive,
+        paused,
+        blurCount
+      }
+    });
   }
 
   function applyAll() {
@@ -1119,9 +1171,9 @@
   }
 
   function startObserver() {
-    if (observer || !document.documentElement) return;
+    if (observer || !document.documentElement || !contextAlive) return;
     observer = new MutationObserver((mutations) => {
-      if (isApplying || !shouldRunBlur()) return;
+      if (!isExtensionContextValid() || isApplying || !shouldRunBlur()) return;
       let titleChanged = false;
       const syncBatch = [];
 
@@ -1768,16 +1820,6 @@
           });
           return true;
 
-        case 'DIFUSERLO_REAPPLY':
-          loadAndApply().then(() => {
-            if (message.toast && IS_TOP_FRAME) showToast(message.toast);
-            sendResponse({
-              ok: true,
-              blurCount: shouldRunBlur() ? countBlurredItems() : 0
-            });
-          });
-          return true;
-
         case 'DIFUSERLO_TOAST':
           if (IS_TOP_FRAME && message.message) {
             showToast(message.message, message.undoHost, message.undoRuleId);
@@ -1868,7 +1910,8 @@
         pickerActive,
         panicActive,
         paused: isPausedOnCurrentSite(),
-        blurCount: shouldRunBlur() ? countBlurredItems() : 0
+        blurCount: shouldRunBlur() ? countBlurredItems() : 0,
+        shadowObserverCount: shadowObservers.size
       };
     }
   };

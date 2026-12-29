@@ -5,13 +5,21 @@
   const Difuserlo = (root.Difuserlo = root.Difuserlo || {});
 
   const VALID_PEEK_KEYS = new Set(['Alt', 'Control', 'Shift', 'Meta']);
+  const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+  const MAX_KEYWORDS = 500;
+  const MAX_SITES = 500;
+  const MAX_RULES_PER_SITE = 200;
+  const MAX_TERM_LEN = 120;
+  const MAX_SELECTOR_LEN = 260;
 
-  function dedupeStrings(list) {
+  function dedupeStrings(list, maxItems) {
+    const cap = typeof maxItems === 'number' ? maxItems : MAX_KEYWORDS;
     const seen = new Set();
     const out = [];
     for (const item of list) {
+      if (out.length >= cap) break;
       if (typeof item !== 'string') continue;
-      const clean = item.trim();
+      const clean = item.trim().slice(0, MAX_TERM_LEN);
       if (!clean) continue;
       const key = clean.toLowerCase();
       if (!seen.has(key)) {
@@ -22,9 +30,72 @@
     return out;
   }
 
+  /**
+   * Security: Validate and sanitize per-site rules (blocks prototype pollution,
+   * oversized payloads, and CSS-injecting selectors on JSON import).
+   */
+  function sanitizeSites(rawSites) {
+    const cleanSites = {};
+    if (!rawSites || typeof rawSites !== 'object' || Array.isArray(rawSites)) {
+      return cleanSites;
+    }
+
+    let siteCount = 0;
+    for (const [rawHost, rawSite] of Object.entries(rawSites)) {
+      if (siteCount >= MAX_SITES) break;
+      if (FORBIDDEN_KEYS.has(rawHost)) continue;
+      const host = Difuserlo.normalizeHost(rawHost);
+      if (!host || FORBIDDEN_KEYS.has(host)) continue;
+      if (!rawSite || typeof rawSite !== 'object' || Array.isArray(rawSite)) continue;
+
+      const blurImages = Boolean(rawSite.blurImages);
+      const words = Array.isArray(rawSite.words)
+        ? dedupeStrings(rawSite.words, MAX_RULES_PER_SITE)
+        : [];
+
+      const elements = [];
+      const seenSelectors = new Set();
+      if (Array.isArray(rawSite.elements)) {
+        for (const r of rawSite.elements) {
+          if (elements.length >= MAX_RULES_PER_SITE) break;
+          if (!r || typeof r !== 'object') continue;
+          const selector =
+            typeof r.selector === 'string' ? r.selector.trim().slice(0, MAX_SELECTOR_LEN) : '';
+          // Reject empty selectors or CSS-breaking characters ({, }, ;, /*)
+          if (!selector || /[{};]|\/\*/.test(selector)) continue;
+          if (seenSelectors.has(selector)) continue;
+          seenSelectors.add(selector);
+
+          const text = typeof r.text === 'string' ? r.text.trim().slice(0, MAX_TERM_LEN) : '';
+          const label =
+            typeof r.label === 'string' && r.label.trim()
+              ? r.label.trim().slice(0, MAX_TERM_LEN)
+              : text || selector;
+          elements.push({
+            id:
+              typeof r.id === 'string' && r.id.trim()
+                ? r.id.trim().slice(0, 64)
+                : `el_${Date.now().toString(36)}_${elements.length}`,
+            selector,
+            text,
+            rememberText: Boolean(r.rememberText && text.length >= 3),
+            label,
+            createdAt: typeof r.createdAt === 'number' && Number.isFinite(r.createdAt) ? r.createdAt : Date.now()
+          });
+        }
+      }
+
+      if (blurImages || elements.length > 0 || words.length > 0) {
+        cleanSites[host] = { blurImages, elements, words };
+        siteCount++;
+      }
+    }
+    return cleanSites;
+  }
+
   function mergeWithDefaults(raw) {
     const defaults = Difuserlo.cloneDefaultState();
-    if (!raw || typeof raw !== 'object') return defaults;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return defaults;
 
     // Graceful migration from v1 'alt-hover' -> 'key-select'
     let peekMode = raw.peekMode;
@@ -47,36 +118,42 @@
         ? ''
         : Difuserlo.normalizeShortcut(rawShortcuts.panic) || defaults.shortcuts.panic;
 
+    const rawDetectors = raw.detectors && typeof raw.detectors === 'object' ? raw.detectors : {};
+    const detectors = {};
+    for (const key of Object.keys(defaults.detectors)) {
+      detectors[key] =
+        typeof rawDetectors[key] === 'boolean' ? rawDetectors[key] : defaults.detectors[key];
+    }
+
     const merged = {
-      ...defaults,
-      ...raw,
+      enabled: typeof raw.enabled === 'boolean' ? raw.enabled : defaults.enabled,
       autoBlurOnLoad:
         typeof raw.autoBlurOnLoad === 'boolean' ? raw.autoBlurOnLoad : defaults.autoBlurOnLoad,
+      theme: raw.theme === 'light' || raw.theme === 'dark' ? raw.theme : 'dark',
+      blurLevel: Difuserlo.BLUR_LEVELS[raw.blurLevel] ? raw.blurLevel : defaults.blurLevel,
       peekMode,
       peekKey,
+      rememberTextOnPick:
+        typeof raw.rememberTextOnPick === 'boolean'
+          ? raw.rememberTextOnPick
+          : defaults.rememberTextOnPick,
       shortcuts: {
         picker: pickerShortcut,
         panic: panicShortcut
       },
-      detectors: {
-        ...defaults.detectors,
-        ...(raw.detectors && typeof raw.detectors === 'object' ? raw.detectors : {})
-      },
+      detectors,
       globalKeywords: Array.isArray(raw.globalKeywords)
-        ? dedupeStrings(raw.globalKeywords)
+        ? dedupeStrings(raw.globalKeywords, MAX_KEYWORDS)
         : [],
       pausedSites: Array.isArray(raw.pausedSites)
-        ? dedupeStrings(raw.pausedSites.map((h) => Difuserlo.normalizeHost(h)).filter(Boolean))
+        ? dedupeStrings(
+            raw.pausedSites.map((h) => Difuserlo.normalizeHost(h)).filter(Boolean),
+            MAX_SITES
+          )
         : [],
-      sites: raw.sites && typeof raw.sites === 'object' ? raw.sites : {}
+      sites: sanitizeSites(raw.sites)
     };
 
-    if (!Difuserlo.BLUR_LEVELS[merged.blurLevel]) {
-      merged.blurLevel = defaults.blurLevel;
-    }
-    if (merged.theme !== 'dark' && merged.theme !== 'light') {
-      merged.theme = 'dark';
-    }
     return merged;
   }
 

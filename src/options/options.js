@@ -958,11 +958,19 @@
       const file = els.importFileInput.files && els.importFileInput.files[0];
       els.importFileInput.value = '';
       if (!file) return;
+      // Security: reject oversized files before parsing into local storage
+      if (file.size > 512 * 1024) {
+        setFeedback(els.backupFeedback, 'Backup file exceeds 512 KB safety limit.', 'error');
+        return;
+      }
       try {
         const text = await file.text();
         const parsed = JSON.parse(text);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          throw new Error('Invalid root object');
+        }
         await applyMutation(() => Difuserlo.storage.saveState(parsed), 'Imported');
-        setFeedback(els.backupFeedback, 'Imported settings & rules successfully.', 'accent');
+        setFeedback(els.backupFeedback, 'Imported settings & rules safely.', 'accent');
       } catch {
         setFeedback(els.backupFeedback, 'Invalid backup file. Please select a valid Difuserlo JSON export.', 'error');
       }
