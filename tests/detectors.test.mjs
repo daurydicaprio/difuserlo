@@ -182,16 +182,28 @@ test('all detectors stay linear-time on pathological whitespace / long inputs (<
   assert.ok(elapsed < 25, `Detectors took too long on stress inputs: ${elapsed.toFixed(2)}ms`);
 });
 
-// 6. Custom keywords & remembered site texts (case-insensitive, Unicode boundaries, overlap merging)
-test('custom keywords match case-insensitively with multi-word phrases and merge overlaps', () => {
+// 6. Custom keywords & remembered site texts (case-insensitive, accent-agnostic, Unicode boundaries, overlap merging)
+test('custom keywords match case-insensitively and accent-agnostically (Spanish tildes) while keeping ñ distinct', () => {
   const matcher = detectors.createMatcher({
     detectors: { emails: true },
-    globalKeywords: ['Jordan Vance', 'Daury'],
+    globalKeywords: ['Jordan Vance', 'Daury', 'Jose', 'María', 'Dirección', 'ano'],
     siteWords: ['ws_prod_daury_991']
   });
-  const text = 'Owner: jordan vance | workspace ws_prod_daury_991 | hello daury | audacity is safe';
+  const text =
+    'Owner: jordan vance | workspace ws_prod_daury_991 | hello daury | audacity is safe | José Pérez & Maria en Direccion este año';
   const matches = matcher.findMatches(text).map((m) => text.slice(m.start, m.end));
-  assert.deepEqual(matches, ['jordan vance', 'ws_prod_daury_991', 'daury']);
+  assert.deepEqual(matches, [
+    'jordan vance',
+    'ws_prod_daury_991',
+    'daury',
+    'José',
+    'Maria',
+    'Direccion'
+  ]);
+  // Also test NFD decomposed accent (e.g. macOS/PDF "Jose\u0301")
+  const nfdText = 'Usuario: Jose\u0301';
+  const nfdMatches = matcher.findMatches(nfdText).map((m) => nfdText.slice(m.start, m.end));
+  assert.deepEqual(nfdMatches, ['Jose\u0301']);
 });
 
 // 7. Storage merge defaults & migrations

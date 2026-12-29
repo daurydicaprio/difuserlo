@@ -145,6 +145,40 @@
     return /^\d{4}[-/]\d{2}[-/]\d{2}$/.test(text.trim());
   }
 
+  // Accent-agnostic vowel & diacritic map (keeps ñ distinct from n so "ano" never matches "año")
+  const DIACRITIC_CLASS_MAP = {
+    a: '(?:a[\\u0300-\\u036f]|[aáàäâãå])',
+    e: '(?:e[\\u0300-\\u036f]|[eéèëê])',
+    i: '(?:i[\\u0300-\\u036f]|[iíìïî])',
+    o: '(?:o[\\u0300-\\u036f]|[oóòöôõ])',
+    u: '(?:u[\\u0300-\\u036f]|[uúùüû])',
+    c: '(?:c[\\u0300-\\u036f]|[cç])',
+    y: '(?:y[\\u0300-\\u036f]|[yýÿ])'
+  };
+
+  function termToAccentAgnosticPattern(term) {
+    // Normalize to NFC first so precomposed & decomposed keyword inputs behave identically
+    const normalized = typeof term.normalize === 'function' ? term.normalize('NFC') : term;
+    let out = '';
+    for (const ch of normalized) {
+      const lower = ch.toLowerCase();
+      if (lower === 'ñ') {
+        out += '(?:ñ|n\\u0303)';
+        continue;
+      }
+      const base =
+        typeof lower.normalize === 'function'
+          ? lower.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+          : lower;
+      if (DIACRITIC_CLASS_MAP[base] && base.length === 1) {
+        out += DIACRITIC_CLASS_MAP[base];
+      } else {
+        out += escapeRegex(ch);
+      }
+    }
+    return out;
+  }
+
   function buildKeywordRegex(terms) {
     if (!Array.isArray(terms) || terms.length === 0) return null;
     const cleaned = [];
@@ -153,7 +187,17 @@
       if (typeof raw !== 'string') continue;
       const t = raw.trim();
       if (t.length < 2) continue;
-      const key = t.toLowerCase();
+      const key =
+        typeof t.normalize === 'function'
+          ? t
+              .normalize('NFD')
+              .replace(/[\u0300-\u036f]/g, (m, offset, str) => {
+                // Keep tilde on ñ distinct during dedupe
+                const prev = offset > 0 ? str[offset - 1].toLowerCase() : '';
+                return prev === 'n' && m === '\u0303' ? m : '';
+              })
+              .toLowerCase()
+          : t.toLowerCase();
       if (!seen.has(key)) {
         seen.add(key);
         cleaned.push(t);
@@ -164,20 +208,19 @@
     cleaned.sort((a, b) => b.length - a.length);
 
     const parts = cleaned.map((term) => {
-      const escaped = escapeRegex(term);
+      const pattern = termToAccentAgnosticPattern(term);
       // Use soft boundaries if term starts/ends with alphanumeric so "daury" doesn't match inside "audacity",
       // while allowing symbols like "@daury" or "$1,200" to still match cleanly.
       const startsAlphaNum = /^[\p{L}\p{N}]/u.test(term);
       const endsAlphaNum = /[\p{L}\p{N}]$/u.test(term);
       const prefix = startsAlphaNum ? '(?<![\\p{L}\\p{N}])' : '';
       const suffix = endsAlphaNum ? '(?![\\p{L}\\p{N}])' : '';
-      return `${prefix}${escaped}${suffix}`;
+      return `${prefix}${pattern}${suffix}`;
     });
 
     try {
       return new RegExp(parts.join('|'), 'giu');
     } catch {
-      // Fallback without lookbehind if ever needed
       return new RegExp(cleaned.map(escapeRegex).join('|'), 'gi');
     }
   }
